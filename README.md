@@ -65,25 +65,46 @@ cabal test
 
 ### 交给外部调度
 
-程序本身不定时。要每天早上自动备课并弹出页面，可以用 systemd 的用户定时器（它运行在你的图形会话里，`xdg-open` 能打开浏览器）。先 `cabal install --installdir ~/.local/bin` 装好，再写两个文件：
+程序本身不定时。每天早上七点半用 systemd 的用户定时器运行 `just today`（即 `cabal run keine`）：
 
 ```ini
 # ~/.config/systemd/user/keine.service
+[Unit]
+Description=上白泽慧音：备今天的课并打开页面
+Wants=opencodex-proxy.service
+After=opencodex-proxy.service
+
 [Service]
+# 备完课会等到点了“下课”或页面关掉 15 分钟才退出，所以不用 oneshot
 Type=simple
-WorkingDirectory=%h/路径/keine
-ExecStart=%h/.local/bin/keine
+WorkingDirectory=%h/Playground/github/agent-hs/keine
+# systemd 不读 shell 的配置，要自己给出 just、cabal/ghc、xdg-open 所在的目录
+Environment=PATH=%h/.local/bin:%h/.ghcup/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/just today
+# 页面一直开着时进程不退出；最多跑 20 小时，免得第二天触发时上一次还没结束、这次被跳过
+RuntimeMaxSec=20h
 
 # ~/.config/systemd/user/keine.timer
+[Unit]
+Description=每天早上七点半备课
+
 [Timer]
-OnCalendar=*-*-* 07:30
+OnCalendar=*-*-* 07:30:00
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 ```
 
-然后 `systemctl --user enable --now keine.timer`。用 cron 时需要自己带上 `WAYLAND_DISPLAY`（或 `DISPLAY`）与 `XDG_RUNTIME_DIR`，否则打不开浏览器；也可以写 `open_command = ""`，只备课、不弹页面，之后自己用 `--no-prepare` 打开。
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now keine.timer
+systemctl --user list-timers keine.timer      # 看下次什么时候运行
+systemctl --user start keine.service          # 现在就手动跑一次
+journalctl --user -u keine -f                 # 看备课日志
+```
+
+用户服务能打开浏览器，是因为桌面登录后把 `WAYLAND_DISPLAY` 等变量导入了 systemd 的用户实例。如果七点半时还没登录桌面（开着机但没登录，或者开机后由 `Persistent=true` 补跑），课照样会备好，只是打不开页面，15 分钟后程序退出；之后运行 `cabal run keine -- --no-prepare` 就能打开页面。
 
 ## 网页
 
