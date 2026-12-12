@@ -10,7 +10,11 @@ listen_host = "127.0.0.1"
 listen_port = 8723                # 被占用时改用空闲端口；写 0 则每次都用空闲端口
 
 lessons_per_day = 3               # 每次启动备几课
-open_command = "xdg-open"         # 打开网页的命令，网址作为最后一个参数；写 "" 只打印网址
+# 打开网页的命令，网址作为最后一个参数；写 "" 只打印网址。
+# 用 systemd-run 把浏览器放进单独的单元：程序下课退出时不会连带关掉浏览器，
+# 浏览器也用的是 systemd 用户实例的环境（登录桌面后带着 WAYLAND_DISPLAY 等变量）。
+open_command = "systemd-run --user --collect --quiet chromium-browser --new-window"
+wait_for_desktop = true           # 打开前先等桌面会话起来（登录 KDE 之后才打开）
 idle_minutes = 15                 # 页面关掉这么多分钟后退出
 
 ################################################################################

@@ -51,7 +51,7 @@
 
 ```sh
 cabal build
-cabal run keine                          # 备 lessons_per_day 课，然后打开页面；下课后退出
+cabal run keine                          # 备 lessons_per_day 课，然后用 Chromium 打开页面；下课后退出
 cabal run keine -- -n 1                  # 这次只备一课
 cabal run keine -- --no-prepare          # 不备课，只打开页面（看旧课、补反馈、复习）
 cabal run keine -- --no-open             # 不打开浏览器，只打印网址
@@ -104,7 +104,14 @@ systemctl --user start keine.service          # 现在就手动跑一次
 journalctl --user -u keine -f                 # 看备课日志
 ```
 
-用户服务能打开浏览器，是因为桌面登录后把 `WAYLAND_DISPLAY` 等变量导入了 systemd 的用户实例。如果七点半时还没登录桌面（开着机但没登录，或者开机后由 `Persistent=true` 补跑），课照样会备好，只是打不开页面，15 分钟后程序退出；之后运行 `cabal run keine -- --no-prepare` 就能打开页面。
+七点半时还没登录桌面也不要紧（开着机但没登录，或者开机后由 `Persistent=true` 补跑）：课照样先备好，程序一直等到 KDE 登录（systemd 的 `graphical-session.target` 激活、用户实例里有了 `WAYLAND_DISPLAY`），再用 Chromium 打开页面。等待期间不算空闲，空闲从页面打开时才开始计时。这由配置里的两项决定：
+
+```toml
+open_command = "systemd-run --user --collect --quiet chromium-browser --new-window"
+wait_for_desktop = true
+```
+
+浏览器经 `systemd-run --user` 启动，放在单独的单元里，有两个好处：它用的是 systemd 用户实例的环境，登录后自然带着图形会话变量；keine 下课退出、服务停止时，systemd 只清理 keine 服务里的进程，不会把浏览器一起关掉。
 
 ## 网页
 
@@ -137,7 +144,8 @@ journalctl --user -u keine -f                 # 看备课日志
 | `data_dir`、`templates_dir`、`static_dir`、`taxonomy_file`、`pedagogy_file` | 各类文件的位置 |
 | `listen_host`、`listen_port` | 网页地址，默认只监听本机；端口被占用时改用空闲端口，写 0 则每次都用空闲端口 |
 | `lessons_per_day` | 每次启动备几课 |
-| `open_command` | 打开网页的命令（默认 `xdg-open`），网址作为最后一个参数；写空字符串只打印网址 |
+| `open_command` | 打开网页的命令，网址作为最后一个参数；写空字符串只打印网址。默认经 `systemd-run --user` 启动 Chromium |
+| `wait_for_desktop` | 打开网页前先等桌面会话起来（`graphical-session.target`）；没有 systemd 时不等 |
 | `idle_minutes` | 页面关掉这么多分钟后退出 |
 | `[llm]` | 主模型与备用模型（“提供商:模型”）、思考强度、输出上限、超时、重试，以及 OpenAI 兼容的反代 `[[llm.proxies]]`。白泽的内置提供商都可以直接用，密钥按白泽的规则从环境变量读取 |
 | `[lesson]` | 正文字数范围、检索与细读的次数上限、维基百科语种、新闻地区、轮数与时限、并发数 |

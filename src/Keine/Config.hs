@@ -31,6 +31,8 @@ data Config = Config
   -- ^ 每次启动备几课。
   , openCommand :: Text
   -- ^ 打开网页的命令，网址作为最后一个参数；写空字符串则只打印网址。
+  , waitForDesktop :: Bool
+  -- ^ 打开网页前先等桌面会话起来（systemd 的 graphical-session.target）。
   , idleMinutes :: Int
   -- ^ 页面关掉（不再有请求）这么多分钟后退出。
   , llm :: LlmConfig
