@@ -1,0 +1,74 @@
+# 上白泽慧音（keine）的配置。键用下划线风格，写错或多余的键会直接报错。
+
+data_dir = "data"                 # 课程、反馈记录与日志
+templates_dir = "templates"       # 网页模板（Mustache），改了刷新即可
+static_dir = "static"
+taxonomy_file = "taxonomy.toml"   # 知识的分类与视角
+pedagogy_file = "prompts/教学法.md"
+
+listen_host = "127.0.0.1"
+listen_port = 8723
+
+lessons_per_day = 3
+daily_hour = 6                    # 每天几点（本机时间）自动备课；写 -1 关闭
+
+################################################################################
+# 模型
+################################################################################
+
+[llm]
+primary_model = "local-proxy:gpt-5.6-luna"
+fallback_model = "local-proxy:anthropic/claude-sonnet-5-5"
+thinking_level = "high"
+max_tokens = 32000
+timeout_ms = 400000
+max_retries = 2
+
+# OpenAI 兼容的反代。不写 api_key_env 时不发送密钥。
+[[llm.proxies]]
+id = "local-proxy"
+base_url = "http://127.0.0.1:10100/v1"
+context_window = 200000
+models = [
+  { id = "gpt-5.6-luna", reasoning = true },
+  "anthropic/claude-sonnet-5-5",
+  "cursor/grok-4.7",
+]
+
+################################################################################
+# 备课
+################################################################################
+
+[lesson]
+min_chars = 1800
+max_chars = 5000
+search_budget = 12
+read_budget = 8
+page_chars = 7000
+wikipedia_langs = ["zh", "en", "ja", "ko", "vi", "de", "fr", "es", "ru"]
+news_markets = ["zh-CN", "zh-TW", "en-US", "en-GB", "ja-JP", "ko-KR", "de-DE", "fr-FR"]
+max_turns = 14
+timeout_minutes = 25
+concurrency = 3
+recent_titles = 40
+
+################################################################################
+# 点评与答疑
+################################################################################
+
+[mentor]
+thinking_level = "medium"
+max_turns = 6
+timeout_minutes = 8
+search_budget = 4
+
+################################################################################
+# 学习者模型（含义见 src/Keine/Learner.hs 开头的说明）
+################################################################################
+
+[learner]
+initial_actual = 3.5              # 独立水平的初始估计：通识偏上
+initial_potential = 5.0           # 借助支架能达到的水平的初始估计：进阶
+stretch = 0.6                     # 目标难度在两者之间的位置：0 为独立水平，1 为潜在水平
+rate = 0.4                        # 每条反馈把估计向证据移动的比例
+interest_half_life_days = 30      # 兴趣证据的半衰期

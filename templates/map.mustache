@@ -1,0 +1,43 @@
+{{> _head}}
+<section class="atlas" aria-labelledby="map-heading">
+  <h1 id="map-heading" class="sheet-title">认知地图</h1>
+  <div class="atlas-intro">
+    <p>每一行的蓝色区间是你在这个方向上的<b>最近发展区</b>：左端是你独立能读懂的难度，右端是借助旁批与提示能读懂的难度（刻度 1 到 10）。课程的难度就落在区间里。没有记录的方向暂时借用所属部类或总体的估计，以浅色显示。</p>
+    <div class="overall">
+      <p class="label">总体</p>
+      {{#overall}}{{> _ruler}}{{/overall}}
+      <p class="muted">已上 {{lesson_total}} 课，反馈 {{feedback_count}} 次，作答 {{answer_count}} 次。</p>
+    </div>
+  </div>
+
+  <div class="parts">
+    {{#parts}}
+    <section class="part{{#untouched}} is-untouched{{/untouched}}">
+      <header class="part-head">
+        <h2>{{name}}</h2>
+        <p class="muted">{{gloss}}</p>
+        <p class="part-stats">{{lessons}} 课{{#interest_known}} · 兴趣 {{interest_pct}}%{{/interest_known}}</p>
+      </header>
+      <table class="branches">
+        <thead><tr><th scope="col">分支</th><th scope="col">最近发展区</th><th scope="col">兴趣</th><th scope="col">课</th></tr></thead>
+        <tbody>
+        {{#branches}}
+        <tr class="{{^measured}}is-borrowed{{/measured}}">
+          <th scope="row">{{name}}</th>
+          <td>{{#ruler}}{{> _ruler}}{{/ruler}}</td>
+          <td><span class="meter{{^interest_known}} is-prior{{/interest_known}}" style="--v:{{interest_pct}}%"><span class="sr">{{interest_pct}}%</span></span></td>
+          <td class="num">{{lessons}}</td>
+        </tr>
+        {{/branches}}
+        </tbody>
+      </table>
+    </section>
+    {{/parts}}
+  </div>
+
+  <section class="lenses">
+    <h2 class="minor">视角偏好</h2>
+    <ul>{{#lenses}}<li><b>{{name}}</b><span class="meter{{^interest_known}} is-prior{{/interest_known}}" style="--v:{{interest_pct}}%"><span class="sr">{{interest_pct}}%</span></span><span class="muted">{{description}}</span></li>{{/lenses}}</ul>
+  </section>
+</section>
+{{> _foot}}

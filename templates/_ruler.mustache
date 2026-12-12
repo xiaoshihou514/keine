@@ -1,0 +1,8 @@
+<div class="ruler" role="img" aria-label="独立水平 {{actual_text}}，借助支架 {{potential_text}}{{#has_mark}}，本课难度 {{mark_text}}{{/has_mark}}（满分 10）">
+  <div class="ruler-track">
+    {{#ticks}}<i class="tick" style="left:{{pos}}%"></i>{{/ticks}}
+    <span class="band" style="left:{{actual_pct}}%;width:{{band_pct}}%"></span>
+    {{#has_mark}}<span class="mark" style="left:{{mark_pct}}%"><em>{{mark_text}}</em></span>{{/has_mark}}
+  </div>
+  <div class="ruler-legend"><span class="lo" style="right:{{actual_right_pct}}%">独立 {{actual_text}}</span><span class="hi" style="left:{{potential_pct}}%">借助 {{potential_text}}</span></div>
+</div>

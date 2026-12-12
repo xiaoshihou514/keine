@@ -1,0 +1,14 @@
+{{> _head}}
+<section class="archive" aria-labelledby="archive-heading">
+  <h1 id="archive-heading" class="sheet-title">往日</h1>
+  {{^has_days}}<p class="empty">还没有上过课。</p>{{/has_days}}
+  {{#days}}
+  <section class="day">
+    <h2 class="minor"><time datetime="{{day}}">{{date_cn}}</time> {{weekday}}</h2>
+    <ul class="earlier-list">
+      {{#lessons}}<li><a href="/lesson/{{id}}">{{title}}</a> <span class="muted">{{slot}} · {{part}} / {{branch}} · 难度 {{difficulty}}{{#feedback_done}} · {{felt}}{{/feedback_done}}{{^feedback_done}} · 还没反馈{{/feedback_done}}{{#has_answered}} · 答 {{answered}} 题{{/has_answered}}</span></li>{{/lessons}}
+    </ul>
+  </section>
+  {{/days}}
+</section>
+{{> _foot}}

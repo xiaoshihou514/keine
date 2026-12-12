@@ -1,0 +1,12 @@
+<article class="entry{{#feedback_done}} is-done{{/feedback_done}}">
+  <p class="entry-slot" title="{{slot_gloss}}">{{slot}}</p>
+  <div class="entry-body">
+    <p class="kicker">{{part}} <span>/</span> {{branch}} <span>·</span> {{lens}}</p>
+    <h3 class="entry-title"><a href="/lesson/{{id}}">{{title}}</a></h3>
+    <p class="entry-sub">{{subtitle}}</p>
+    <p class="why">{{reason}}</p>
+    {{#ruler}}{{> _ruler}}{{/ruler}}
+    <p class="entry-state">难度 {{difficulty}} · {{level_label}}{{#has_answered}} · 已答 {{answered}} 题{{/has_answered}}{{#feedback_done}} · 你觉得{{felt}}{{/feedback_done}}</p>
+  </div>
+  {{#feedback_done}}<span class="seal" aria-label="已阅">阅</span>{{/feedback_done}}
+</article>

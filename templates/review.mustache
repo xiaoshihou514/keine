@@ -1,0 +1,31 @@
+{{> _head}}
+<section class="review" aria-labelledby="review-heading">
+  <h1 id="review-heading" class="sheet-title">复习</h1>
+  {{#has_card}}
+  {{#card}}
+  <div class="flash">
+    <p class="kicker">出自 <a href="/lesson/{{lesson_id}}">《{{lesson_title}}》</a>{{#is_new}} · 第一次复习{{/is_new}}{{^is_new}} · 第 {{box}} 盒{{/is_new}}</p>
+    <p class="flash-front">{{front}}</p>
+    <details class="flash-back">
+      <summary>想好了，看答案</summary>
+      {{{back_html}}}
+      <form method="post" action="/review" class="recall">
+        <input type="hidden" name="card" value="{{id}}">
+        <button name="recall" value="Forgot">忘了<small>明天再见</small></button>
+        <button name="recall" value="Hazy">模糊<small>过几天再见</small></button>
+        <button name="recall" value="Recalled" class="primary">记得<small>间隔加倍</small></button>
+      </form>
+    </details>
+  </div>
+  {{/card}}
+  <p class="muted">今天还有 {{remaining}} 张。</p>
+  {{/has_card}}
+  {{^has_card}}
+  <div class="empty">
+    <p>今天的卡片都复习完了。</p>
+    <p class="muted">共 {{total_cards}} 张卡片，其中 {{mastered}} 张已连续记住三次以上。{{#next_due}}下一批在{{next_due}}到期。{{/next_due}}</p>
+  </div>
+  {{/has_card}}
+  <p class="part-note">卡片按莱特纳盒子排期：记得就升一盒，间隔 1、2、4、8……天地加倍；模糊留在原盒；忘了退回第一盒。连续记住三次以上的内容，备课时会当作你已经掌握的知识，作为新课的起点。</p>
+</section>
+{{> _foot}}

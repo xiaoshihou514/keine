@@ -1,0 +1,95 @@
+{{> _head}}
+<section class="today-sheet" aria-labelledby="today-heading">
+  <h1 id="today-heading" class="sheet-title">今日课表</h1>
+
+  {{#is_new}}
+  <div class="welcome">
+    <p>这里每天会排几课。一开始我不知道你的兴趣，所以先在百科的十大部类里随机挑；你读完后告诉我难不难、喜不喜欢，课表就会慢慢变成你的。</p>
+  </div>
+  {{/is_new}}
+
+  {{#has_preparing}}
+  <div class="preparing" aria-live="polite">
+    <h2 class="minor">{{#generating}}正在备课{{/generating}}{{^generating}}上一轮备课{{/generating}}</h2>
+    <ul>
+      {{#preparing}}
+      <li class="prep{{#working}} is-working{{/working}}{{#failed}} is-failed{{/failed}}">
+        <span class="prep-slot">{{slot}}</span>
+        <span class="prep-what">{{part}} / {{branch}} · {{lens}} · 难度 {{difficulty}}{{#topic}} · 题目：{{topic}}{{/topic}}</span>
+        <span class="prep-status">{{#waiting}}排队{{/waiting}}{{#working}}检索、写作中{{/working}}{{#ready}}<a href="/lesson/{{ready_id}}">备好了</a>{{/ready}}{{#failed}}没备成{{/failed}}</span>
+        {{#failed}}<span class="prep-failure">{{failure}}</span>{{/failed}}
+      </li>
+      {{/preparing}}
+    </ul>
+    {{#generating}}
+    <details class="log">
+      <summary>备课记录</summary>
+      <pre>{{#log_lines}}{{.}}
+{{/log_lines}}</pre>
+    </details>
+    <p class="hint-line">一课通常要五到十分钟。这一页会自动刷新。</p>
+    {{/generating}}
+  </div>
+  {{/has_preparing}}
+
+  {{#has_lessons}}
+  <div class="entries">
+    {{#lessons}}{{> _card}}{{/lessons}}
+  </div>
+  {{/has_lessons}}
+
+  {{#can_generate}}
+  <form class="start" method="post" action="/generate">
+    <input type="hidden" name="mode" value="today">
+    <p>今天的课还没有备。</p>
+    <button type="submit" class="primary">备今天的课</button>
+  </form>
+  {{/can_generate}}
+</section>
+
+{{^generating}}{{#has_lessons}}
+<section class="more" aria-label="再学一点">
+  <form class="more-one" method="post" action="/generate">
+    <input type="hidden" name="mode" value="extra">
+    <h2 class="minor">还想学</h2>
+    <p>按同样的规则再排一课。</p>
+    <button type="submit">再加一课</button>
+  </form>
+
+  <form id="request" class="more-pick" method="post" action="/request">
+    <h2 class="minor">点一课</h2>
+    <p>有想弄明白的事？说出题目，我按你在这个方向上的水平来讲。</p>
+    <label class="field">
+      <span>题目</span>
+      <input name="topic" required maxlength="120" placeholder="例如：为什么苏北的河流大多往东流却难以入海">
+    </label>
+    <div class="field-row">
+      <label class="field">
+        <span>归入</span>
+        <select name="category" required>
+          {{#parts}}<optgroup label="{{name}}">{{#branches}}<option value="{{key}}">{{name}}</option>{{/branches}}</optgroup>{{/parts}}
+        </select>
+      </label>
+      <label class="field">
+        <span>视角</span>
+        <select name="lens">
+          {{#lenses}}<option value="{{name}}" title="{{description}}">{{name}}</option>{{/lenses}}
+        </select>
+      </label>
+    </div>
+    <button type="submit">请慧音备这一课</button>
+  </form>
+</section>
+{{/has_lessons}}{{/generating}}
+
+{{#has_earlier}}
+<section class="earlier" aria-label="前几天">
+  {{#earlier}}
+  <h2 class="minor">{{date_cn}}</h2>
+  <ul class="earlier-list">
+    {{#lessons}}<li><a href="/lesson/{{id}}">{{title}}</a> <span class="muted">{{part}} / {{branch}}{{#feedback_done}} · {{felt}}{{/feedback_done}}{{^feedback_done}} · 还没反馈{{/feedback_done}}</span></li>{{/lessons}}
+  </ul>
+  {{/earlier}}
+</section>
+{{/has_earlier}}
+{{> _foot}}

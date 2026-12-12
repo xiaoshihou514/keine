@@ -1,0 +1,112 @@
+cabal-version:      3.0
+name:               keine
+version:            0.1.0
+synopsis:           上白泽慧音：按最近发展区安排每日一课的认知增长程序
+license:            MIT
+license-file:       LICENSE
+author:             xiaoshihou514
+build-type:         Simple
+tested-with:        GHC ==9.14.2
+
+common shared
+  default-language: GHC2024
+  default-extensions:
+    BlockArguments
+    DuplicateRecordFields
+    OverloadedRecordDot
+    OverloadedStrings
+  ghc-options:
+    -Wall
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Wincomplete-uni-patterns
+    -Wredundant-constraints
+
+library
+  import:           shared
+  hs-source-dirs:   src
+  exposed-modules:
+    Keine.Agent
+    Keine.Article
+    Keine.Cli
+    Keine.Config
+    Keine.Curate
+    Keine.Daily
+    Keine.Env
+    Keine.Http
+    Keine.Json
+    Keine.Learner
+    Keine.Llm
+    Keine.Log
+    Keine.Mentor
+    Keine.Planner
+    Keine.Research
+    Keine.Search
+    Keine.Store
+    Keine.Taxonomy
+    Keine.Text
+    Keine.Toml
+    Keine.Types
+    Keine.View
+    Keine.Web
+  build-depends:
+    , aeson
+    , aeson-pretty
+    , async
+    , base >=4.20 && <5
+    , baize-ai ^>=0.2.1
+    , baize-core ^>=0.2.1
+    , bytestring
+    , containers
+    , crypton-connection
+    , directory
+    , filepath
+    , http-client
+    , http-client-tls
+    , http-types
+    , luwu ^>=0.2.1
+    , luwu-ai ^>=0.2.1
+    , luwu-baize ^>=0.2.1
+    , luwu-schema ^>=0.2.1
+    , network-uri
+    , optparse-applicative
+    , process
+    , random
+    , scientific
+    , stache
+    , stm
+    , tagsoup
+    , text
+    , time
+    , tls
+    , toml-parser ^>=2.0.2
+    , vector
+    , wai
+    , warp
+
+executable keine
+  import:           shared
+  hs-source-dirs:   app
+  main-is:          Main.hs
+  build-depends:
+    , base >=4.20 && <5
+    , keine
+  ghc-options:      -threaded -rtsopts "-with-rtsopts=-N"
+
+test-suite keine-test
+  import:           shared
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  build-depends:
+    , aeson
+    , base >=4.20 && <5
+    , containers
+    , keine
+    , random
+    , tasty
+    , tasty-hunit
+    , text
+    , time
+  ghc-options:      -threaded

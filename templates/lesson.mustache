@@ -1,0 +1,145 @@
+{{> _head}}
+{{#lesson}}
+<article class="lesson">
+  <header class="lesson-head">
+    <p class="kicker">{{part}} <span>/</span> {{branch}} <span>·</span> {{lens}} <span>·</span> {{slot}}</p>
+    <h1 class="lesson-title">{{title}}</h1>
+    <p class="lesson-sub">{{subtitle}}</p>
+    <div class="lesson-meta">
+      {{#ruler}}{{> _ruler}}{{/ruler}}
+      <p class="why"><b>为何是这一课</b>{{reason}}{{#thread}} 接续：<a href="/lesson/{{id}}">《{{title}}》</a>{{/thread}}</p>
+    </div>
+  </header>
+{{/lesson}}
+
+  <aside class="warmup" aria-labelledby="warmup-q">
+    <p class="label">先猜一猜</p>
+    <p id="warmup-q" class="warmup-q">{{warmup_question}}</p>
+    <p class="warmup-note">心里先有个答案，读完再到文末揭晓。</p>
+  </aside>
+
+  <div class="text">
+    <section class="hook">{{{hook_html}}}</section>
+    <section class="anchor"><p class="label">你也许已经知道</p>{{{anchor_html}}}</section>
+
+    {{#sections}}
+    <section class="chapter" id="s{{index}}">
+      <h2>{{heading}}</h2>
+      <div class="chapter-body">{{{body_html}}}</div>
+      {{#has_margin}}<aside class="margin" aria-label="旁批">{{margin}}</aside>{{/has_margin}}
+    </section>
+    {{/sections}}
+
+    <section class="concepts">
+      <h2>关键概念</h2>
+      <dl>{{#concepts}}<div><dt>{{term}}</dt><dd>{{explanation}}</dd></div>{{/concepts}}</dl>
+    </section>
+
+    <p class="summary">{{summary}}</p>
+
+    <details class="reveal">
+      <summary>揭晓：{{warmup_question}}</summary>
+      {{{warmup_reveal_html}}}
+    </details>
+  </div>
+
+  <section class="questions" aria-labelledby="q-heading">
+    <h2 id="q-heading" class="part-title">思考题</h2>
+    <p class="part-note">先自己想，卡住了再一条条展开提示。慧音会记下你看了几条提示：不看提示能答好，说明你已经独立掌握；看了提示才答好，说明它正在你的最近发展区里。</p>
+    {{#questions}}
+    <div class="question" id="q{{level}}" data-question>
+      <p class="q-level"><b>{{level_name}}</b> {{level_gloss}}</p>
+      <p class="q-prompt">{{prompt}}</p>
+      <div class="hints">
+        {{#hints}}<details class="hint"><summary>提示{{index}}</summary><p>{{text}}</p></details>{{/hints}}
+      </div>
+
+      {{#answered}}
+      <div class="my-answer">
+        <p class="label">你的回答{{#used_hints}}（看了 {{my_hints}} 条提示）{{/used_hints}}{{^used_hints}}（没看提示）{{/used_hints}}</p>
+        {{{my_answer_html}}}
+      </div>
+      {{#pending}}<p class="pending" aria-live="polite">慧音正在批改……</p>{{/pending}}
+      {{#critique}}
+      <div class="critique" aria-label="慧音的批改">
+        <p class="verdict"><span class="marks" aria-hidden="true">{{marks}}</span>{{verdict}}</p>
+        <p><b>好在</b>{{praise}}</p>
+        <p><b>还差</b>{{gaps}}</p>
+        <p class="nudge"><b>再想一步</b>{{nudge}}</p>
+      </div>
+      {{/critique}}
+      {{#failed}}<p class="pending">这次没有批改完。可以再交一次。</p>{{/failed}}
+      <details class="reference"><summary>参考要点</summary>{{{reference_html}}}</details>
+      {{/answered}}
+
+      <form method="post" action="/lesson/{{lesson.id}}/answer" class="answer-form">
+        <input type="hidden" name="q" value="{{level}}">
+        <input type="hidden" name="hints" value="0" data-hints>
+        <label class="field">
+          <span>{{#answered}}再答一次{{/answered}}{{^answered}}你的回答{{/answered}}</span>
+          <textarea name="answer" rows="5" required placeholder="用自己的话写，不必长。"></textarea>
+        </label>
+        <button type="submit">交给慧音批改</button>
+      </form>
+    </div>
+    {{/questions}}
+  </section>
+
+  <section class="feedback" id="feedback" aria-labelledby="fb-heading">
+    <h2 id="fb-heading" class="part-title">这一课怎么样</h2>
+    <p class="part-note">这决定明天的课：难度感受挪动你在「{{lesson.branch}}」上的区间，兴趣决定这个方向以后出现得多还是少。{{#feedback.exists}}已记下，可以随时改。{{/feedback.exists}}</p>
+    <form method="post" action="/lesson/{{lesson.id}}/feedback">
+      {{#feedback}}
+      <fieldset class="choices">
+        <legend>难度</legend>
+        {{#felt}}<label class="choice"><input type="radio" name="felt" value="{{value}}" required{{#checked}} checked{{/checked}}><span><b>{{label}}</b>{{gloss}}</span></label>{{/felt}}
+      </fieldset>
+      <fieldset class="choices">
+        <legend>兴趣</legend>
+        {{#liking}}<label class="choice"><input type="radio" name="liking" value="{{value}}" required{{#checked}} checked{{/checked}}><span><b>{{label}}</b></span></label>{{/liking}}
+      </fieldset>
+      <label class="check"><input type="checkbox" name="want_more"{{#want_more}} checked{{/want_more}}> 想深入：下一次接着这一课往下讲</label>
+      <label class="field">
+        <span>想对慧音说的话（可不写）</span>
+        <textarea name="comment" rows="3" placeholder="例如：例子再多一点；少讲人物，多讲机制">{{comment}}</textarea>
+      </label>
+      {{/feedback}}
+      <button type="submit" class="primary">记下这一课</button>
+    </form>
+  </section>
+
+  <section class="ask" id="ask" aria-labelledby="ask-heading">
+    <h2 id="ask-heading" class="part-title">问慧音</h2>
+    {{#has_dialogue}}
+    <ol class="dialogue">
+      {{#dialogue}}
+      <li>
+        <p class="asked">{{question}}</p>
+        {{#answered}}<div class="replied">{{{reply_html}}}</div>{{/answered}}
+        {{^answered}}<p class="pending">{{#replying}}慧音在想……{{/replying}}{{^replying}}还没有回答。{{/replying}}</p>{{/answered}}
+      </li>
+      {{/dialogue}}
+    </ol>
+    {{/has_dialogue}}
+    <form method="post" action="/lesson/{{lesson.id}}/ask">
+      <label class="field">
+        <span>没想通的地方，或者读着冒出来的问题</span>
+        <textarea name="question" rows="3" required></textarea>
+      </label>
+      <button type="submit">问</button>
+    </form>
+  </section>
+
+  <footer class="lesson-foot">
+    <section class="next">
+      <h2 class="minor">往下走</h2>
+      <ul>{{#next}}<li><span class="next-kind{{#deeper}} is-deeper{{/deeper}}">{{kind}}</span><b>{{title}}</b>　{{why}}</li>{{/next}}</ul>
+    </section>
+    <section class="sources">
+      <h2 class="minor">参考资料</h2>
+      <ol>{{#sources}}<li><a href="{{url}}" rel="noreferrer" target="_blank">{{title}}</a></li>{{/sources}}</ol>
+      <p class="muted">执笔：{{model}}</p>
+    </section>
+  </footer>
+</article>
+{{> _foot}}

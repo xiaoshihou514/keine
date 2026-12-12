@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{#lesson}}{{title}} · {{/lesson}}{{^lesson}}{{#title}}{{title}} · {{/title}}{{/lesson}}慧音的寺子屋</title>
+<link rel="stylesheet" href="/static/keine.css">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body{{#auto_refresh}} data-refresh="{{auto_refresh}}"{{/auto_refresh}}>
+<header class="masthead">
+  <a class="wordmark" href="/" aria-label="回到今日">慧音<span>的寺子屋</span></a>
+  <nav class="tabs" aria-label="栏目">
+    <a href="/"{{#nav_today}} aria-current="page"{{/nav_today}}>今日</a>
+    <a href="/review"{{#nav_review}} aria-current="page"{{/nav_review}}>复习{{#has_due}}<b class="count">{{due_count}}</b>{{/has_due}}</a>
+    <a href="/map"{{#nav_map}} aria-current="page"{{/nav_map}}>认知地图</a>
+    <a href="/archive"{{#nav_archive}} aria-current="page"{{/nav_archive}}>往日</a>
+  </nav>
+  <p class="today"><span class="date">{{date_cn}}</span> {{weekday}}{{#has_streak}}<span class="streak">连续 {{streak}} 天</span>{{/has_streak}}</p>
+</header>
+<main>
