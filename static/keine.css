@@ -85,6 +85,8 @@ a:hover { color: var(--ink); }
 }
 
 .today { margin: 0 0 0 auto; font-size: 0.9rem; color: var(--ink-soft); }
+.dismiss { margin: 0; }
+.dismiss button { font-size: 0.82rem; padding: 0.15rem 0.8rem; border-color: var(--nezumi); color: var(--ink-soft); }
 .today .date { font-weight: 600; color: var(--ink); }
 .today .streak { font-family: var(--kai); color: var(--shu); margin-left: 0.8em; }
 
@@ -352,43 +354,6 @@ details > summary { cursor: pointer; }
 .part-title { font-size: 1.5rem; font-weight: 900; letter-spacing: 0.1em; margin: 4rem 0 0.4rem; }
 .part-note { max-width: var(--text); font-size: 0.9rem; color: var(--ink-soft); margin: 0 0 1.2rem; }
 
-/* 思考题 */
-.question { max-width: calc(var(--text) + 4rem); padding: 1.6rem 0; border-top: 1px solid var(--rule); }
-.q-level { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
-.q-level b { font-family: var(--kai); font-size: 1.1rem; font-weight: normal; color: var(--kon); margin-right: 0.6em; }
-.q-prompt { font-size: 1.1rem; font-weight: 600; margin: 0.3rem 0 0.8rem; }
-
-/* 提示一条一条地出现：前一条展开之前，后一条不显示。 */
-.hints { margin: 0.4rem 0 0.8rem; }
-.hint { font-family: var(--kai); color: var(--shu); margin: 0.2rem 0; }
-.hint summary { font-size: 0.92rem; width: max-content; }
-.hint p { margin: 0.2rem 0 0.4rem 1.2rem; font-size: 1rem; }
-.hint:not([open]) ~ .hint { display: none; }
-
-.my-answer { background: var(--paper); padding: 0.8rem 1.1rem; margin: 0.8rem 0; }
-.my-answer p { margin: 0 0 0.6em; }
-
-.critique {
-  font-family: var(--kai);
-  color: var(--shu);
-  background: var(--shu-wash);
-  border-left: 3px solid var(--shu);
-  padding: 0.8rem 1.1rem;
-  margin: 0.8rem 0;
-  line-height: 1.8;
-}
-.critique p { margin: 0.2rem 0; }
-.critique b { font-weight: normal; display: inline-block; min-width: 4.5em; opacity: 0.75; }
-.verdict { font-size: 1.15rem; }
-.marks { letter-spacing: 0.15em; margin-right: 0.6em; }
-.nudge { color: var(--ink); }
-
-.pending { font-family: var(--kai); color: var(--kon); }
-.reference summary { font-size: 0.9rem; color: var(--ink-soft); }
-.reference { font-size: 0.95rem; margin: 0.4rem 0; }
-
-.answer-form button { margin-top: 0.2rem; }
-
 /* 反馈 */
 .feedback form { max-width: var(--text); }
 .choices { border: 0; padding: 0; margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: 0.6rem; }
@@ -411,6 +376,7 @@ details > summary { cursor: pointer; }
 .check { display: block; margin: 0.4rem 0; }
 
 /* 问答 */
+.pending { font-family: var(--kai); color: var(--kon); }
 .ask form { max-width: var(--text); }
 .dialogue { list-style: none; padding: 0; max-width: var(--text); }
 .dialogue li { margin-bottom: 1.4rem; }

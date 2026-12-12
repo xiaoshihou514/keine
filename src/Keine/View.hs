@@ -130,7 +130,7 @@ feltOptions :: [(Felt, Text, Text)]
 feltOptions =
   [ (TooEasy, "太容易", "不用帮助也懂")
   , (JustRight, "正好", "有挑战，但读得懂")
-  , (Stretch, "吃力", "靠旁批和提示才跟上")
+  , (Stretch, "吃力", "靠旁批和锚点才跟上")
   , (TooHard, "太难", "有了帮助也没懂")
   ]
 
@@ -145,9 +145,6 @@ head' = maybe "" id . listToMaybe
 
 latestFeedback :: Snapshot -> Text -> Maybe Feedback
 latestFeedback snap lid = listToMaybe [f | Event{body = EFeedback f} <- reverse snap.events, f.lesson == lid]
-
-answeredCount :: Snapshot -> Lesson -> Int
-answeredCount snap l = Set.size (Set.fromList [a.question | Event{body = EAnswer a} <- snap.events, a.lesson == l.lessonId])
 
 lessonCard :: Snapshot -> Lesson -> Value
 lessonCard snap l =
@@ -168,8 +165,6 @@ lessonCard snap l =
         , "ruler" .= ruler l.plan.actual l.plan.potential (Just l.plan.difficulty)
         , "feedback_done" .= isJust feedback
         , "felt" .= maybe "" (feltLabel . (.felt)) feedback
-        , "answered" .= answeredCount snap l
-        , "has_answered" .= (answeredCount snap l > 0)
         , "day" .= tshow l.day
         ]
 
@@ -229,8 +224,8 @@ groupDays lessons =
 -- 一课
 --------------------------------------------------------------------------------
 
-lessonView :: Common -> Lesson -> Set.Set (Text, Int) -> Bool -> Value
-lessonView c l critiquing replying =
+lessonView :: Common -> Lesson -> Bool -> Value
+lessonView c l replying =
   page
     c
     [ "lesson" .= lessonCard snap l
@@ -243,58 +238,17 @@ lessonView c l critiquing replying =
     , "summary" .= l.summary
     , "next" .= [object ["title" .= n.title, "why" .= n.why, "kind" .= n.kind, "deeper" .= (n.kind == "深入")] | n <- l.next]
     , "sources" .= [object ["title" .= s.title, "url" .= s.url] | s <- l.sources]
-    , "questions" .= map question l.questions
     , "feedback" .= feedbackForm
     , "dialogue" .= dialogue
     , "has_dialogue" .= not (null dialogue)
     , "replying" .= replying
-    , "auto_refresh" .= (if replying || any (\q -> Set.member (l.lessonId, q.level) critiquing) l.questions then Just (6 :: Int) else Nothing)
+    , "auto_refresh" .= (if replying then Just (6 :: Int) else Nothing)
     , "thread" .= fmap (\p -> object ["id" .= p.lessonId, "title" .= p.title]) (l.plan.thread >>= (`Map.lookup` snap.lessonMap))
     , "model" .= l.model
     , "topic" .= l.plan.topicHint
     ]
  where
   snap = c.snap
-  lessonEvents = [e | e <- snap.events, eventLesson e == l.lessonId]
-
-  question q =
-    let answers = [(e.at, a) | e@Event{body = EAnswer a} <- lessonEvents, a.question == q.level]
-        latest = listToMaybe (reverse answers)
-        critique = case latest of
-          Just (answeredAt, _) -> listToMaybe (reverse [x | e@Event{body = ECritique x} <- lessonEvents, x.question == q.level, e.at >= answeredAt])
-          Nothing -> Nothing
-        pending = Set.member (l.lessonId, q.level) critiquing
-     in object
-          [ "level" .= q.level
-          , "level_name" .= levelName q.level
-          , "level_gloss" .= levelGloss q.level
-          , "prompt" .= q.prompt
-          , "hints" .= [object ["index" .= k, "text" .= h] | (k, h) <- zip [1 :: Int ..] q.hints]
-          , "reference_html" .= richText q.answer
-          , "answered" .= isJust latest
-          , "my_answer_html" .= maybe "" (richText . (.text) . snd) latest
-          , "my_answer" .= maybe "" ((.text) . snd) latest
-          , "my_hints" .= maybe 0 ((.hints) . snd) latest
-          , "used_hints" .= maybe False ((> 0) . (.hints) . snd) latest
-          , "pending" .= pending
-          , "failed" .= (isJust latest && not pending && not (isJust critique))
-          , "critique" .= fmap critiqueView critique
-          ]
-
-  critiqueView x =
-    object
-      [ "score" .= x.score
-      , "marks" .= (T.replicate x.score "◎" <> T.replicate (3 - x.score) "○")
-      , "verdict" .= case x.score of
-          0 -> "再想想" :: Text
-          1 -> "摸到了一部分"
-          2 -> "基本答对"
-          _ -> "答得透彻"
-      , "praise" .= x.praise
-      , "gaps" .= x.gaps
-      , "nudge" .= x.nudge
-      ]
-
   feedbackForm =
     let current = latestFeedback snap l.lessonId
      in object
@@ -356,7 +310,6 @@ mapView c taxonomy =
     , "overall_potential" .= num1 learner.overall.potential
     , "overall_label" .= levelLabel learner.overall.actual
     , "feedback_count" .= learner.feedbackCount
-    , "answer_count" .= learner.answerCount
     , "lesson_total" .= length c.snap.lessons
     , "parts" .= map partItem taxonomy.parts
     , "lenses" .= [lensItem x | x <- taxonomy.lenses]

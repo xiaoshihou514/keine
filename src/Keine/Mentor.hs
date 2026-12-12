@@ -1,12 +1,7 @@
-{- | 慧音作为“更有经验的他人”回应学习者：批改思考题的作答，回答对一课的追问。
-
-批改的结果（0 到 3 分）连同作答前看了几条提示，一起成为最近发展区的证据：没看提示答好，
-说明独立能做到；看了提示才答好，说明借助支架能做到。批改不只打分，还给一个往前推一步的追问。
+{- | 慧音作为“更有经验的他人”回答学习者对一课的追问：先看清他卡在哪一步，再给出恰好够用的解释，
+最后反问一句，引他自己往前想。
 -}
-module Keine.Mentor (
-  critiqueAnswer,
-  replyQuestion,
-) where
+module Keine.Mentor (replyQuestion) where
 
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.IORef
@@ -17,19 +12,8 @@ import Keine.Config
 import Keine.Env
 import Keine.Research
 import Keine.Store (appendEvent)
-import Keine.Text (tshow)
 import Keine.Types
 import Luwu qualified as L
-
-data Verdict = Verdict
-  { score :: Int
-  , praise :: Text
-  , gaps :: Text
-  , nudge :: Text
-  }
-
-instance FromJSON Verdict where
-  parseJSON = withObject "Verdict" \o -> Verdict <$> o .: "score" <*> o .: "praise" <*> o .: "gaps" <*> o .: "nudge"
 
 newtype ReplyDraft = ReplyDraft Text
 
@@ -43,65 +27,13 @@ mentorSystem =
     , "你的回应要具体、诚恳、简短，用简体中文，不说空话套话，不用感叹号，不吹捧。"
     ]
 
--- | 课文的纯文本，供点评与答疑参考。
+-- | 课文的纯文本，供答疑参考。
 lessonText :: Lesson -> Text
 lessonText l =
   T.unlines $
     ["《" <> l.title <> "》" <> l.subtitle, "", l.hook, "", l.anchor, ""]
       <> concat [[s.heading, s.body, "（旁批：" <> s.margin <> "）", ""] | s <- l.sections]
       <> ["关键概念：" <> T.intercalate "；" [c.term <> "：" <> c.explanation | c <- l.concepts], "总结：" <> l.summary]
-
--- | 批改第 @k@ 题的作答，记下点评。
-critiqueAnswer :: Env -> Lesson -> Int -> Text -> Int -> IO ()
-critiqueAnswer env lesson k answer hintsUsed =
-  case [q | q <- lesson.questions, q.level == k] of
-    [] -> pure ()
-    question : _ -> do
-      slot <- newIORef (Nothing :: Maybe Verdict)
-      let settings = env.config.mentor
-          label = "批改·" <> lesson.lessonId <> "·" <> tshow k
-          tool =
-            L.agentTool
-              "submit_critique"
-              "提交点评。"
-              ( L.jsonParams
-                  ( objectOf
-                      [ ("score", required (intField "0：没答到点子上；1：抓到一部分；2：基本答对；3：答得完整，甚至超出参考答案" 0 3))
-                      , ("praise", required (stringField "答得好的地方，具体指出哪一句、好在哪里；答得很差时可以写他用心的地方，一两句"))
-                      , ("gaps", required (stringField "缺了什么、哪里有误，具体说明；答得完整时写可以更进一步的地方。不超过 200 字"))
-                      , ("nudge", required (stringField "一个往前推一步的追问或提示：答得不好时给下一级支架，让他自己再想一次，不要直接说出全部答案；答得好时提一个更深或更远的问题"))
-                      ]
-                  )
-              )
-              \_ verdict _ _ -> do
-                writeIORef slot (Just verdict)
-                pure (stopResult "已记下。")
-          prompt =
-            T.unlines
-              [ "## 课文"
-              , ""
-              , T.take 9000 (lessonText lesson)
-              , ""
-              , "## 思考题（" <> levelName k <> "：" <> levelGloss k <> "）"
-              , ""
-              , question.prompt
-              , ""
-              , "渐进提示：" <> T.intercalate " / " question.hints
-              , "参考答案要点：" <> question.answer
-              , ""
-              , "## 学习者的作答"
-              , ""
-              , "作答前展开了 " <> tshow hintsUsed <> " 条提示（共 " <> tshow (length question.hints) <> " 条）。"
-              , ""
-              , answer
-              , ""
-              , "请批改，用 submit_critique 提交。打分以思考的质量为准，不以字数为准；与参考答案思路不同但言之成理的，同样给高分。"
-              ]
-      run <- runAgent (runner env settings.thinkingLevel settings.maxTurns settings.timeoutMinutes) label env.mentorModel mentorSystem [compiled tool] prompt "请现在用 submit_critique 提交点评。" slot
-      case run.value of
-        Just v ->
-          () <$ appendEvent env.store (ECritique Critique{lesson = lesson.lessonId, question = k, hints = hintsUsed, score = max 0 (min 3 v.score), praise = v.praise, gaps = v.gaps, nudge = v.nudge, model = run.modelName})
-        Nothing -> pure ()
 
 -- | 回答学习者对一课的追问。@dialogue@ 是这一课此前的问答（问、答交替）。
 replyQuestion :: Env -> Lesson -> [(Text, Text)] -> Text -> IO ()

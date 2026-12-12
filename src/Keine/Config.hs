@@ -26,9 +26,13 @@ data Config = Config
   -- ^ 教学法说明，放进慧音的系统提示词，改了不必重新编译。
   , listenHost :: Text
   , listenPort :: Int
+  -- ^ 0 表示每次随便挑一个空闲端口；指定的端口被占用时也改用空闲端口。
   , lessonsPerDay :: Int
-  , dailyHour :: Int
-  -- ^ 每天几点（本机时间）自动备课；负数表示不自动备课。
+  -- ^ 每次启动备几课。
+  , openCommand :: Text
+  -- ^ 打开网页的命令，网址作为最后一个参数；写空字符串则只打印网址。
+  , idleMinutes :: Int
+  -- ^ 页面关掉（不再有请求）这么多分钟后退出。
   , llm :: LlmConfig
   , lesson :: LessonConfig
   , mentor :: MentorConfig
@@ -64,7 +68,7 @@ data LessonConfig = LessonConfig
 instance FromJSON LessonConfig where
   parseJSON = genericParseJSON configOptions
 
--- | 点评与答疑的设置。
+-- | 答疑的设置。
 data MentorConfig = MentorConfig
   { model :: Maybe Text
   -- ^ 不写时用主模型。

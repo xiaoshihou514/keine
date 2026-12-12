@@ -41,7 +41,6 @@ data Draft = Draft
   , warmup :: Warmup
   , sections :: [Section]
   , concepts :: [Concept]
-  , questions :: [QuestionDraft]
   , summary :: Text
   , next :: [Next]
   , cards :: [Card]
@@ -50,16 +49,6 @@ data Draft = Draft
   deriving stock (Show, Generic)
 
 instance FromJSON Draft where
-  parseJSON = genericParseJSON snakeOptions
-
-data QuestionDraft = QuestionDraft
-  { prompt :: Text
-  , hints :: [Text]
-  , answer :: Text
-  }
-  deriving stock (Show, Generic)
-
-instance FromJSON QuestionDraft where
   parseJSON = genericParseJSON snakeOptions
 
 lessonSchema :: Value
@@ -80,15 +69,6 @@ lessonSchema =
           )
       )
     , ("concepts", required (arrayOf (objectOf [("term", required (stringField "术语")), ("explanation", required (stringField "一两句解释"))]) 3 8 "关键概念"))
-    , ( "questions"
-      , required
-          ( arrayOf
-              (objectOf [("prompt", required (stringField "题目")), ("hints", required (arrayOf (stringField "提示") 2 3 "渐进提示，一条比一条具体")), ("answer", required (stringField "参考答案的要点"))])
-              3
-              3
-              "恰好三道思考题，依次为：理解、分析、迁移"
-          )
-      )
     , ("summary", required (stringField "一句话总结本课最重要的认识"))
     , ("next", required (arrayOf (objectOf [("title", required (stringField "方向")), ("why", required (stringField "为什么值得看")), ("kind", required (choice ["深入", "旁通"] "深入：同一问题更深一层；旁通：连到另一领域的相似问题"))]) 2 4 "延伸方向"))
     , ("cards", required (arrayOf (objectOf [("front", required (stringField "需要回想的问题")), ("back", required (stringField "简短的答案"))]) 2 4 "复习卡片"))
@@ -144,8 +124,6 @@ checkDraft settings previousTitles draft =
     <> [ "正文共 " <> tshow bodyHan <> " 个汉字，超过上限 " <> tshow settings.maxChars <> "，请精简" | bodyHan > settings.maxChars ]
     <> [ "第 " <> tshow k <> " 节太短（" <> tshow (hanCount s.body) <> " 个汉字），每节至少 120 个汉字" | (k, s) <- zip [1 :: Int ..] draft.sections, hanCount s.body < 120 ]
     <> [ "第 " <> tshow k <> " 节缺少旁批" | (k, s) <- zip [1 :: Int ..] draft.sections, T.null (T.strip s.margin) ]
-    <> [ "思考题必须恰好三道（理解、分析、迁移）" | length draft.questions /= 3 ]
-    <> [ "第 " <> tshow k <> " 道思考题的提示要有两三条" | (k, q) <- zip [1 :: Int ..] draft.questions, length q.hints < 2 || length q.hints > 3 ]
     <> [ "引子太短，请写 150 字以上" | hanCount draft.hook < 100 ]
     <> [ "中文比例过低（" <> tshow (round (ratio * 100) :: Int) <> "%），请用中文写作，外文只在括注里出现" | ratio < 0.5 ]
     <> [ "这些词是空话，请删去或改写：" <> T.intercalate "、" cliches | not (null cliches) ]
@@ -169,7 +147,6 @@ assemble identifier day now plan run draft =
     , warmup = draft.warmup
     , sections = draft.sections
     , concepts = draft.concepts
-    , questions = [Question{level, prompt = q.prompt, hints = q.hints, answer = q.answer} | (level, q) <- zip questionLevels draft.questions]
     , summary = draft.summary
     , next = draft.next
     , cards = draft.cards
@@ -183,7 +160,7 @@ systemPrompt :: Env -> Text
 systemPrompt env =
   T.unlines
     [ "你是上白泽慧音，在寺子屋教书的历史学者，也是这位学习者的私人老师。你博览群书，讲课清楚、具体、有趣，从不说空话。"
-    , "你的任务是按备课提示写一课，交给学习者每天阅读、思考、作答。"
+    , "你的任务是按备课提示写一课，交给学习者阅读。"
     , ""
     , env.pedagogy
     , ""
@@ -210,7 +187,7 @@ lessonPrompt env snap plan =
     , "- 视角：" <> plan.lens <> "——" <> lensDescription <> "。"
     , "- 目标难度：" <> num plan.difficulty <> "（" <> levelDescription plan.difficulty <> "）。"
     , "- 学习者在这个方向上的估计：独立水平约 " <> num plan.actual <> "（" <> levelLabel plan.actual <> "），借助支架能达到约 " <> num plan.potential <> "（" <> levelLabel plan.potential <> "）。"
-    , "  按目标难度写：低于独立水平的内容一笔带过，高于潜在水平的内容不展开。旁批与提示就是让他从独立水平够到目标难度的支架。"
+    , "  按目标难度写：低于独立水平的内容一笔带过，高于潜在水平的内容不展开。锚点与旁批就是让他从独立水平够到目标难度的支架。"
     ]
       <> topicLines
       <> threadLines
@@ -227,7 +204,7 @@ lessonPrompt env snap plan =
          , ""
          , "1. 先在这个方向与视角里选定一个具体的题目：他大概率不知道，但借助本课的支架能理解，而且有“原来如此”的趣味。题目不必是热门话题，冷门而有意思的更好。"
          , "2. 检索并细读材料。时事视角先用 search_news 查最近几个月的报道。"
-         , "3. 按教学法写完整的一课：正文 " <> tshow env.config.lesson.minChars <> " 到 " <> tshow env.config.lesson.maxChars <> " 个汉字，分 3 到 7 节，每节附旁批；三道思考题依次为理解、分析、迁移。"
+         , "3. 按教学法写完整的一课：正文 " <> tshow env.config.lesson.minChars <> " 到 " <> tshow env.config.lesson.maxChars <> " 个汉字，分 3 到 7 节，每节附旁批。"
          , "4. 用 submit_lesson 交卷。"
          ]
  where

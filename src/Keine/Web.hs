@@ -1,14 +1,22 @@
-{- | 网页服务。页面由 @templates/@ 里的 Mustache 模板生成，每次请求时重新读入模板，改了模板刷新即可。
+{- | 网页。页面由 @templates/@ 里的 Mustache 模板生成，每次请求时重新读入模板，改了模板刷新即可。
 
-表单一律用 POST 提交，处理后重定向回页面（提交后刷新不会重复提交）。批改与答疑在后台线程里进行，
-页面在有未完成的任务时每隔几秒自动刷新。服务只监听配置里的地址，默认本机。
+这不是常驻服务：每次启动打开一个页面，页面开着时每分钟报到一次；页面关掉（不再有请求）
+'idleMinutes' 分钟后，或者点了“下课”，程序就退出。还有答疑或备课在进行时等它们做完。
+
+表单一律用 POST 提交，处理后重定向回页面（提交后刷新不会重复提交）。答疑在后台线程里进行，
+页面在有未完成的任务时每隔几秒自动刷新。只监听配置里的地址，默认本机。
 -}
 module Keine.Web (serve) where
 
-import Control.Concurrent (forkIO)
+import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent.Async (race_)
+import Control.Concurrent.MVar
 import Control.Concurrent.STM
 import Control.Exception (SomeException, displayException, finally, try)
-import Control.Monad (void)
+import Control.Monad (unless, void)
+import Data.IORef
+import Data.Streaming.Network (bindPortTCP, bindRandomPortTCP)
+import Data.Time (diffUTCTime, getCurrentTime)
 import Data.ByteString.Lazy qualified as BL
 import Data.List (find)
 import Data.Map.Strict qualified as Map
@@ -22,8 +30,8 @@ import Data.Text.Lazy.Encoding qualified as TLE
 import Keine.Config
 import Keine.Daily
 import Keine.Env
-import Keine.Log (alert, recentLines, say)
-import Keine.Mentor (critiqueAnswer, replyQuestion)
+import Keine.Log (alert, recentLines, say, warn)
+import Keine.Mentor (replyQuestion)
 import Keine.Planner (planTopic)
 import Keine.Store (appendEvent, loadLesson)
 import Keine.Taxonomy
@@ -32,31 +40,74 @@ import Keine.Types
 import Keine.View
 import Network.HTTP.Types
 import Network.Wai
-import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort)
+import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket, setHost, setPort)
 import System.Directory (doesFileExist)
+import System.Process (CreateProcess (..), StdStream (..), createProcess, proc, waitForProcess)
 import System.FilePath (takeExtension, (</>))
 import Text.Mustache (PName (..), compileMustacheDir, renderMustache)
-import Text.Read (readMaybe)
 
+-- | 打开页面，直到页面关掉 'idleMinutes' 分钟或点了“下课”才返回。
 serve :: Env -> IO ()
 serve env = do
-  _ <- forkIO (scheduler env)
   let host = env.config.listenHost
-      port = env.config.listenPort
-  say env.logger ("网页已启动：http://" <> host <> ":" <> tshow port <> "/")
-  runSettings (setHost (fromString (T.unpack host)) (setPort port defaultSettings)) (app env)
+      preference = fromString (T.unpack host)
+  (port, socket) <- case env.config.listenPort of
+    0 -> bindRandomPortTCP preference
+    wanted -> do
+      outcome <- try (bindPortTCP wanted preference)
+      case outcome of
+        Right socket -> pure (wanted, socket)
+        Left (e :: SomeException) -> do
+          warn env.logger ("端口 " <> tshow wanted <> " 用不了（" <> T.pack (displayException e) <> "），改用空闲端口")
+          bindRandomPortTCP preference
+  activity <- newIORef =<< getCurrentTime
+  quit <- newEmptyMVar
+  let url = "http://" <> host <> ":" <> tshow port <> "/"
+      settings = setHost preference (setPort port defaultSettings)
+      touch application request respond = do
+        writeIORef activity =<< getCurrentTime
+        application request respond
+  say env.logger ("页面：" <> url)
+  openPage env url
+  race_ (runSettingsSocket settings socket (touch (app env quit))) (watch activity quit)
+  say env.logger "下课"
+ where
+  -- 每十秒看一次：点了“下课”，或页面已经关了足够久、也没有进行中的任务，就结束。
+  watch activity quit = do
+    threadDelay 10_000_000
+    quitting <- not <$> isEmptyMVar quit
+    now <- getCurrentTime
+    last' <- readIORef activity
+    running <- atomically do
+      preparing <- busy env
+      jobs <- readTVar env.jobs
+      pure (preparing || not (Set.null jobs.replying))
+    let idle = diffUTCTime now last' > fromIntegral (env.config.idleMinutes * 60)
+    unless (not running && (quitting || idle)) (watch activity quit)
 
-app :: Env -> Application
-app env request respond = do
-  outcome <- try (route env request)
+-- | 用配置的命令打开网页；没有配置或打不开时只打印网址。
+openPage :: Env -> Text -> IO ()
+openPage env url = do
+  putStrLn ("打开 " <> T.unpack url)
+  case words (T.unpack env.config.openCommand) of
+    [] -> pure ()
+    command : arguments -> do
+      outcome <- try (createProcess (proc command (arguments <> [T.unpack url])){std_in = NoStream, std_out = NoStream, std_err = NoStream})
+      case outcome of
+        Left (e :: SomeException) -> warn env.logger ("打不开浏览器（" <> T.pack (displayException e) <> "），请手动打开 " <> url)
+        Right (_, _, _, handle) -> void (forkIO (void (waitForProcess handle)))
+
+app :: Env -> MVar () -> Application
+app env quit request respond = do
+  outcome <- try (route env quit request)
   case outcome of
     Right response -> respond response
     Left (e :: SomeException) -> do
       alert env.logger ("处理 " <> decodeUtf8Lenient (rawPathInfo request) <> " 时出错：" <> T.pack (displayException e))
       respond (responseLBS status500 [(hContentType, "text/plain; charset=utf-8")] (BL.fromStrict (encodeUtf8 ("出错了：" <> T.pack (displayException e)))))
 
-route :: Env -> Request -> IO Response
-route env request = case (requestMethod request, pathInfo request) of
+route :: Env -> MVar () -> Request -> IO Response
+route env quit request = case (requestMethod request, pathInfo request) of
   ("GET", []) -> do
     c <- common "today"
     jobs <- readTVarIO env.jobs
@@ -68,11 +119,17 @@ route env request = case (requestMethod request, pathInfo request) of
       Nothing -> notFound
       Just lesson -> do
         jobs <- readTVarIO env.jobs
-        render "lesson" (lessonView c lesson jobs.critiquing (Set.member lid jobs.replying))
+        render "lesson" (lessonView c lesson (Set.member lid jobs.replying))
   ("GET", ["review"]) -> common "review" >>= render "review" . reviewView
   ("GET", ["map"]) -> common "map" >>= render "map" . (`mapView` env.taxonomy)
   ("GET", ["archive"]) -> common "archive" >>= render "archive" . archiveView
   ("GET", ["static", file]) -> static file
+  ("GET", ["ping"]) -> pure (responseLBS status204 [] "")
+  ("POST", ["quit"]) -> do
+    c <- common ""
+    response <- render "message" (messageView c "下课了" "记录都已保存，这个页面可以关掉了。下次启动时再见。")
+    _ <- tryPutMVar quit ()
+    pure response
   ("POST", ["lesson", lid, "feedback"]) -> withLesson lid \lesson -> do
     form <- formOf request
     case (parseEnum (field "felt" form), parseEnum (field "liking" form)) of
@@ -80,20 +137,6 @@ route env request = case (requestMethod request, pathInfo request) of
         _ <- appendEvent env.store (EFeedback Feedback{lesson = lesson.lessonId, felt, liking, wantMore = field "want_more" form == "on", comment = T.strip (field "comment" form)})
         redirect ("/lesson/" <> lid <> "?saved=1#feedback")
       _ -> redirect ("/lesson/" <> lid <> "#feedback")
-  ("POST", ["lesson", lid, "answer"]) -> withLesson lid \lesson -> do
-    form <- formOf request
-    let answer = T.strip (field "answer" form)
-        k = fromMaybe 0 (readMaybe (T.unpack (field "q" form)))
-        hints = fromMaybe 0 (readMaybe (T.unpack (field "hints" form)))
-    if T.null answer || k `notElem` map (.level) lesson.questions
-      then redirect ("/lesson/" <> lid <> "#q" <> tshow k)
-      else do
-        _ <- appendEvent env.store (EAnswer Answer{lesson = lid, question = k, text = answer, hints})
-        atomically (modifyTVar' env.jobs \j -> j{critiquing = Set.insert (lid, k) j.critiquing})
-        void . forkIO $
-          critiqueAnswer env lesson k answer hints
-            `finally` atomically (modifyTVar' env.jobs \j -> j{critiquing = Set.delete (lid, k) j.critiquing})
-        redirect ("/lesson/" <> lid <> "#q" <> tshow k)
   ("POST", ["lesson", lid, "ask"]) -> withLesson lid \lesson -> do
     form <- formOf request
     let question = T.strip (field "question" form)

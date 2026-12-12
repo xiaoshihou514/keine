@@ -43,51 +43,9 @@
     </details>
   </div>
 
-  <section class="questions" aria-labelledby="q-heading">
-    <h2 id="q-heading" class="part-title">思考题</h2>
-    <p class="part-note">先自己想，卡住了再一条条展开提示。慧音会记下你看了几条提示：不看提示能答好，说明你已经独立掌握；看了提示才答好，说明它正在你的最近发展区里。</p>
-    {{#questions}}
-    <div class="question" id="q{{level}}" data-question>
-      <p class="q-level"><b>{{level_name}}</b> {{level_gloss}}</p>
-      <p class="q-prompt">{{prompt}}</p>
-      <div class="hints">
-        {{#hints}}<details class="hint"><summary>提示{{index}}</summary><p>{{text}}</p></details>{{/hints}}
-      </div>
-
-      {{#answered}}
-      <div class="my-answer">
-        <p class="label">你的回答{{#used_hints}}（看了 {{my_hints}} 条提示）{{/used_hints}}{{^used_hints}}（没看提示）{{/used_hints}}</p>
-        {{{my_answer_html}}}
-      </div>
-      {{#pending}}<p class="pending" aria-live="polite">慧音正在批改……</p>{{/pending}}
-      {{#critique}}
-      <div class="critique" aria-label="慧音的批改">
-        <p class="verdict"><span class="marks" aria-hidden="true">{{marks}}</span>{{verdict}}</p>
-        <p><b>好在</b>{{praise}}</p>
-        <p><b>还差</b>{{gaps}}</p>
-        <p class="nudge"><b>再想一步</b>{{nudge}}</p>
-      </div>
-      {{/critique}}
-      {{#failed}}<p class="pending">这次没有批改完。可以再交一次。</p>{{/failed}}
-      <details class="reference"><summary>参考要点</summary>{{{reference_html}}}</details>
-      {{/answered}}
-
-      <form method="post" action="/lesson/{{lesson.id}}/answer" class="answer-form">
-        <input type="hidden" name="q" value="{{level}}">
-        <input type="hidden" name="hints" value="0" data-hints>
-        <label class="field">
-          <span>{{#answered}}再答一次{{/answered}}{{^answered}}你的回答{{/answered}}</span>
-          <textarea name="answer" rows="5" required placeholder="用自己的话写，不必长。"></textarea>
-        </label>
-        <button type="submit">交给慧音批改</button>
-      </form>
-    </div>
-    {{/questions}}
-  </section>
-
   <section class="feedback" id="feedback" aria-labelledby="fb-heading">
     <h2 id="fb-heading" class="part-title">这一课怎么样</h2>
-    <p class="part-note">这决定明天的课：难度感受挪动你在「{{lesson.branch}}」上的区间，兴趣决定这个方向以后出现得多还是少。{{#feedback.exists}}已记下，可以随时改。{{/feedback.exists}}</p>
+    <p class="part-note">这决定下一次的课：难度感受挪动你在「{{lesson.branch}}」上的区间，兴趣决定这个方向以后出现得多还是少。{{#feedback.exists}}已记下，可以随时改。{{/feedback.exists}}</p>
     <form method="post" action="/lesson/{{lesson.id}}/feedback">
       {{#feedback}}
       <fieldset class="choices">

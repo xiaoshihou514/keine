@@ -53,7 +53,6 @@ mkLesson identifier d key difficulty thread =
     , warmup = Warmup "" ""
     , sections = []
     , concepts = []
-    , questions = []
     , summary = ""
     , next = []
     , cards = [Card "问一" "答一", Card "问二" "答二"]
@@ -111,14 +110,6 @@ learnerTests =
             learner = buildLearner testSettings day0 [l] [fb day0 "a" TooEasy Fine False]
         assertBool "同部类的分支起点更高" ((bandFor learner "人类社会/政党").actual > 3.5)
         assertBool "其他部类只随总体小幅变化" ((bandFor learner "技术/水利").actual < (bandFor learner "人类社会/政党").actual)
-    , testCase "没看提示答好抬高独立水平，看了提示答好抬高潜在水平" do
-        let l = mkLesson "a" day0 "人类社会/财政" 6 Nothing
-            critique hints = Event (moment day0 200) (ECritique (Critique "a" 2 hints 3 "" "" "" ""))
-            alone = bandFor (buildLearner testSettings day0 [l] [critique 0]) "人类社会/财政"
-            helped = bandFor (buildLearner testSettings day0 [l] [critique 2]) "人类社会/财政"
-        assertBool "独立答好" (alone.actual > 3.5)
-        assertBool "借助提示答好：独立水平不变" (helped.actual == 3.5)
-        assertBool "借助提示答好：潜在水平上升" (helped.potential > 5)
     , testCase "同一课的反馈只算最后一次" do
         let l = mkLesson "a" day0 "人类社会/财政" 4.5 Nothing
             events = [fb day0 "a" TooHard Meh False, Event (moment day0 500) (EFeedback (Feedback "a" TooEasy Love False ""))]
@@ -210,7 +201,7 @@ formatTests =
     [ testCase "记录写成 JSON 再读回来不变" do
         let events =
               [ fb day0 "a" Stretch Love True
-              , Event (moment day0 1) (EAnswer (Answer "a" 2 "回答" 1))
+              , Event (moment day0 1) (EAsked (Asked "a" "问题"))
               , Event (moment day0 2) (EReview (Review "a#0" Hazy))
               ]
         fmap (map encode) (traverse (decode . encode) events :: Maybe [Event]) @?= Just (map encode events)

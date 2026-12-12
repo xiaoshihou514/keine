@@ -1,4 +1,6 @@
--- | 命令行。
+{- | 命令行。默认命令备一次课、打开页面，页面关掉后退出；程序不常驻、不定时，
+何时运行交给外部的调度（cron、systemd 定时器、登录脚本等）。
+-}
 module Keine.Cli (main) where
 
 import Control.Monad (forM_, when)
@@ -27,11 +29,17 @@ import System.Exit (exitFailure)
 import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
 
 data Command
-  = Serve
-  | Daily Bool
+  = Session Session
   | PlanOnly Int
   | Smoke (Maybe Text)
   | ShowLearner
+
+-- | 默认命令的选项。
+data Session = SessionOptions
+  { count :: Maybe Int
+  , prepare :: Bool
+  , open :: Bool
+  }
 
 data Options = Options
   { configPath :: FilePath
@@ -47,11 +55,14 @@ parser =
   options =
     Options
       <$> O.strOption (O.long "config" <> O.short 'c' <> O.metavar "文件" <> O.value "keine.toml" <> O.showDefault <> O.help "配置文件")
-      <*> (O.hsubparser commands <|> pure Serve)
+      <*> (O.hsubparser commands <|> (Session <$> runOptions))
+  runOptions =
+    SessionOptions
+      <$> O.optional (O.option O.auto (O.long "count" <> O.short 'n' <> O.metavar "课数" <> O.help "这次备几课，默认取配置的 lessons_per_day"))
+      <*> (not <$> O.switch (O.long "no-prepare" <> O.help "不备课，只打开页面（看旧课、补反馈、复习）"))
+      <*> (not <$> O.switch (O.long "no-open" <> O.help "不打开浏览器，只打印网址"))
   commands =
-    O.command "serve" (O.info (pure Serve) (O.progDesc "启动网页（默认）；到了每天的备课时刻自动备课"))
-      <> O.command "daily" (O.info (Daily <$> O.switch (O.long "extra" <> O.help "今天已经有课时再加一课")) (O.progDesc "备今天的课，备完退出；适合交给定时任务"))
-      <> O.command "plan" (O.info (PlanOnly <$> O.option O.auto (O.long "count" <> O.short 'n' <> O.value 3 <> O.showDefault <> O.help "排几课")) (O.progDesc "只排课、不备课：看看今天会学什么、为什么"))
+    O.command "plan" (O.info (PlanOnly <$> O.option O.auto (O.long "count" <> O.short 'n' <> O.value 3 <> O.showDefault <> O.help "排几课")) (O.progDesc "只排课、不备课：看看今天会学什么、为什么"))
       <> O.command "smoke" (O.info (Smoke <$> O.optional (O.strArgument (O.metavar "提供商:模型"))) (O.progDesc "用一次工具调用检查模型接入"))
       <> O.command "learner" (O.info (pure ShowLearner) (O.progDesc "打印学习者模型"))
 
@@ -63,19 +74,15 @@ main = do
   config <- loadConfig opts.configPath
   env <- newEnv config
   case opts.command of
-    Serve -> serve env
-    Daily extra -> do
-      snap <- snapshot env
-      let hasToday = any (\l -> l.day == snap.day) snap.lessons
-      if hasToday && not extra
-        then TIO.putStrLn "今天已经有课了。要再加一课请用 --extra。"
-        else do
-          plans <- planFor env snap (if hasToday then 1 else config.lessonsPerDay)
-          results <- prepareBlocking env plans
-          forM_ results \case
-            Right lesson -> TIO.putStrLn ("备好：" <> lesson.lessonId <> "《" <> lesson.title <> "》")
-            Left problem -> TIO.putStrLn ("没有备成：" <> problem)
-          when (all isLeft' results) exitFailure
+    Session run -> do
+      when run.prepare do
+        snap <- snapshot env
+        plans <- planFor env snap (maybe config.lessonsPerDay (max 1) run.count)
+        results <- prepareBlocking env plans
+        forM_ results \case
+          Right lesson -> TIO.putStrLn ("备好：" <> lesson.lessonId <> "《" <> lesson.title <> "》")
+          Left problem -> TIO.putStrLn ("没有备成：" <> problem)
+      serve (if run.open then env else env{config = config{openCommand = ""}})
     PlanOnly n -> do
       snap <- snapshot env
       plans <- planFor env snap n
@@ -96,7 +103,6 @@ main = do
       TIO.putStrLn ("今天到期的卡片：" <> tshow (length (dueCards snap.day learner)))
  where
   num x = T.pack (showFFloat (Just 1) x "")
-  isLeft' = either (const True) (const False)
 
 -- | 检查模型接入：让模型调用一次工具。
 smoke :: Env -> Maybe Text -> IO ()

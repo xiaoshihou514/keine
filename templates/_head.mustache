@@ -17,5 +17,6 @@
     <a href="/archive"{{#nav_archive}} aria-current="page"{{/nav_archive}}>往日</a>
   </nav>
   <p class="today"><span class="date">{{date_cn}}</span> {{weekday}}{{#has_streak}}<span class="streak">连续 {{streak}} 天</span>{{/has_streak}}</p>
+  <form class="dismiss" method="post" action="/quit"><button type="submit" title="保存好记录，结束这次运行">下课</button></form>
 </header>
 <main>

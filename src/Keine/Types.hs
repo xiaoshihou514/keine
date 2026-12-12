@@ -1,7 +1,7 @@
 {- | 课程与反馈记录。
 
 一课（'Lesson'）由慧音按计划（'Plan'）写成，写好后不再改动。学习者的一切反馈都是只追加的
-事件（'Event'）：对一课的感受、思考题的作答与点评、向慧音的提问与回答、复习卡片的自评。
+事件（'Event'）：对一课的感受、向慧音的提问与回答、复习卡片的自评。
 学习者模型（"Keine.Learner"）由课程与事件推导，删掉它也能从记录里重建。
 -}
 module Keine.Types (
@@ -15,15 +15,11 @@ module Keine.Types (
   Lesson (..),
   Section (..),
   Concept (..),
-  Question (..),
   Warmup (..),
   Next (..),
   Card (..),
   Source (..),
   cardId,
-  levelName,
-  levelGloss,
-  questionLevels,
 
   -- * 事件
   Event (..),
@@ -31,8 +27,6 @@ module Keine.Types (
   Feedback (..),
   Felt (..),
   Liking (..),
-  Answer (..),
-  Critique (..),
   Asked (..),
   Replied (..),
   Review (..),
@@ -128,32 +122,6 @@ data Concept = Concept
   }
   deriving stock (Show, Generic)
 
-{- | 思考题。三道题由浅入深：理解（复述与解释）、分析（拆解因果、比较）、迁移（用到新情境或作出评价）。
-@hints@ 是渐进的提示，一条比一条具体；@answer@ 是参考答案的要点。
--}
-data Question = Question
-  { level :: Int
-  , prompt :: Text
-  , hints :: [Text]
-  , answer :: Text
-  }
-  deriving stock (Show, Generic)
-
-questionLevels :: [Int]
-questionLevels = [1, 2, 3]
-
-levelName :: Int -> Text
-levelName = \case
-  1 -> "理解"
-  2 -> "分析"
-  _ -> "迁移"
-
-levelGloss :: Int -> Text
-levelGloss = \case
-  1 -> "用自己的话说清楚"
-  2 -> "拆开因果，比较异同"
-  _ -> "换一个情境，作出判断"
-
 -- | 读正文之前先猜一猜；读完后揭晓。
 data Warmup = Warmup
   { question :: Text
@@ -197,7 +165,6 @@ data Lesson = Lesson
   , warmup :: Warmup
   , sections :: [Section]
   , concepts :: [Concept]
-  , questions :: [Question]
   , summary :: Text
   , next :: [Next]
   , cards :: [Card]
@@ -216,8 +183,6 @@ instance ToJSON Section where toJSON = genericToJSON snakeOptions
 instance FromJSON Section where parseJSON = genericParseJSON snakeOptions
 instance ToJSON Concept where toJSON = genericToJSON snakeOptions
 instance FromJSON Concept where parseJSON = genericParseJSON snakeOptions
-instance ToJSON Question where toJSON = genericToJSON snakeOptions
-instance FromJSON Question where parseJSON = genericParseJSON snakeOptions
 instance ToJSON Warmup where toJSON = genericToJSON snakeOptions
 instance FromJSON Warmup where parseJSON = genericParseJSON snakeOptions
 instance ToJSON Next where toJSON = genericToJSON snakeOptions
@@ -240,7 +205,7 @@ data Felt
   | JustRight
   -- ^ 正好：有挑战，但读得懂。
   | Stretch
-  -- ^ 吃力：靠旁批和提示才跟上，在最近发展区的上沿。
+  -- ^ 吃力：靠旁批与锚点才跟上，在最近发展区的上沿。
   | TooHard
   -- ^ 太难：有了帮助也没懂，超出了最近发展区。
   deriving stock (Eq, Show, Enum, Bounded, Generic)
@@ -268,28 +233,6 @@ data Feedback = Feedback
   }
   deriving stock (Show, Generic)
 
--- | 思考题的作答。@hints@ 是作答前展开了几条提示：没看提示答对，说明能独立完成；看了提示才答对，说明在最近发展区里。
-data Answer = Answer
-  { lesson :: Text
-  , question :: Int
-  , text :: Text
-  , hints :: Int
-  }
-  deriving stock (Show, Generic)
-
--- | 慧音对作答的点评：0 到 3 分，长处、缺漏，以及推一步的追问。
-data Critique = Critique
-  { lesson :: Text
-  , question :: Int
-  , hints :: Int
-  , score :: Int
-  , praise :: Text
-  , gaps :: Text
-  , nudge :: Text
-  , model :: Text
-  }
-  deriving stock (Show, Generic)
-
 data Asked = Asked
   { lesson :: Text
   , text :: Text
@@ -311,10 +254,6 @@ data Review = Review
 
 instance ToJSON Feedback where toJSON = genericToJSON snakeOptions
 instance FromJSON Feedback where parseJSON = genericParseJSON snakeOptions
-instance ToJSON Answer where toJSON = genericToJSON snakeOptions
-instance FromJSON Answer where parseJSON = genericParseJSON snakeOptions
-instance ToJSON Critique where toJSON = genericToJSON snakeOptions
-instance FromJSON Critique where parseJSON = genericParseJSON snakeOptions
 instance ToJSON Asked where toJSON = genericToJSON snakeOptions
 instance FromJSON Asked where parseJSON = genericParseJSON snakeOptions
 instance ToJSON Replied where toJSON = genericToJSON snakeOptions
@@ -324,8 +263,6 @@ instance FromJSON Review where parseJSON = genericParseJSON snakeOptions
 
 data EventBody
   = EFeedback Feedback
-  | EAnswer Answer
-  | ECritique Critique
   | EAsked Asked
   | EReplied Replied
   | EReview Review
@@ -345,8 +282,6 @@ instance ToJSON Event where
    where
     (kind, content) = case event.body of
       EFeedback x -> ("feedback", toJSON x)
-      EAnswer x -> ("answer", toJSON x)
-      ECritique x -> ("critique", toJSON x)
       EAsked x -> ("asked", toJSON x)
       EReplied x -> ("replied", toJSON x)
       EReview x -> ("review", toJSON x)
@@ -358,8 +293,6 @@ instance FromJSON Event where
     let value = Object o
     body <- case kind :: Text of
       "feedback" -> EFeedback <$> parseJSON value
-      "answer" -> EAnswer <$> parseJSON value
-      "critique" -> ECritique <$> parseJSON value
       "asked" -> EAsked <$> parseJSON value
       "replied" -> EReplied <$> parseJSON value
       "review" -> EReview <$> parseJSON value
@@ -370,8 +303,6 @@ instance FromJSON Event where
 eventLesson :: Event -> Text
 eventLesson event = case event.body of
   EFeedback x -> x.lesson
-  EAnswer x -> x.lesson
-  ECritique x -> x.lesson
   EAsked x -> x.lesson
   EReplied x -> x.lesson
   EReview x -> T.takeWhile (/= '#') x.card

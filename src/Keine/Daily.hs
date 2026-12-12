@@ -1,26 +1,24 @@
-{- | 每日备课：排课、并发备课，以及常驻服务里的定时任务。
+{- | 备课：排课与并发备课。程序不自己定时，什么时候备课由外部的调度决定（例如 cron、systemd 定时器）。
 -}
 module Keine.Daily (
   planFor,
   startPreparation,
   prepareBlocking,
   busy,
-  scheduler,
 ) where
 
-import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent (forkIO)
 import Control.Concurrent.Async (forConcurrently)
 import Control.Concurrent.QSem
 import Control.Concurrent.STM
 import Control.Exception (SomeException, bracket_, displayException, try)
-import Control.Monad (forever, unless, void, when)
+import Control.Monad (unless, void, when)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Time (LocalTime (..), TimeOfDay (..), ZonedTime (..), getZonedTime)
 import Keine.Config
 import Keine.Curate (prepareLesson)
 import Keine.Env
-import Keine.Log (alert, say, warn, within)
+import Keine.Log (alert, say, within)
 import Keine.Planner (planDay)
 import Keine.Text (tshow)
 import Keine.Types
@@ -71,23 +69,3 @@ prepareBlocking env plans = do
  where
   setStatus k status = atomically $ modifyTVar' env.jobs \j ->
     j{preparing = [if i == k then p{status} else p | (i, p) <- zip [0 ..] j.preparing]}
-
-{- | 常驻服务的定时任务：每五分钟看一次，过了每天的备课时刻、今天还没有课、也没有在备课时，
-排今天的课并开始备课。
--}
-scheduler :: Env -> IO ()
-scheduler env = when (env.config.dailyHour >= 0) $ forever do
-  outcome <- try do
-    now <- getZonedTime
-    let hour = todHour (localTimeOfDay (zonedTimeToLocalTime now))
-    snap <- snapshot env
-    running <- atomically (busy env)
-    let hasToday = any (\l -> l.day == snap.day) snap.lessons
-    when (hour >= env.config.dailyHour && not hasToday && not running) do
-      say env.logger "到了每天的备课时刻，今天还没有课，开始排课"
-      plans <- planFor env snap env.config.lessonsPerDay
-      void (startPreparation env plans)
-  case outcome of
-    Left (e :: SomeException) -> warn env.logger ("定时任务出错：" <> T.pack (displayException e))
-    Right () -> pure ()
-  threadDelay (5 * 60 * 1_000_000)

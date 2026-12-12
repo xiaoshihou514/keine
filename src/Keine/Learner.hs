@@ -4,9 +4,8 @@ __最近发展区的落实。__ 维果茨基把学习者“独立能解决问题
 或与更有能力的同伴合作时能解决问题的水平”（潜在发展水平）之间的距离称为最近发展区。这里在每个
 分支上记两个数（难度刻度 1 到 10）：
 
-* @actual@：独立水平。没看提示就答好了题、觉得“太容易”，是它的证据；
-* @potential@：借助支架能达到的水平。看了旁批与提示才跟上（“吃力但跟得上”、看过提示后答好），
-  是它的证据；“太难”说明超出了它。
+* @actual@：独立水平。觉得“太容易”是它的证据；
+* @potential@：借助支架能达到的水平。靠旁批与锚点才跟上（“吃力”）是它的证据；“太难”说明超出了它。
 
 课程的目标难度取 @actual + stretch × (potential − actual)@：比独立水平高，又不越过潜在水平。
 每条反馈把相应的估计向证据移动一步（只在证据与估计矛盾时移动，例如“太容易”只会抬高，不会压低），
@@ -101,7 +100,6 @@ data Learner = Learner
   -- ^ 最近的留言：日期、课的编号、内容，新的在前。
   , activeDays :: Set.Set Day
   , feedbackCount :: Int
-  , answerCount :: Int
   }
 
 --------------------------------------------------------------------------------
@@ -131,7 +129,6 @@ buildLearner settings today lessons events =
       , comments = []
       , activeDays = Set.empty
       , feedbackCount = 0
-      , answerCount = 0
       }
   withLessons = foldl addLesson start (sortOn (.createdAt) lessons)
   addLesson learner l =
@@ -148,13 +145,11 @@ buildLearner settings today lessons events =
               Nothing -> learner.threads
           }
 
-  -- 同一课的反馈只算最后一次；同一道题的点评只算最后一次。
+  -- 同一课的反馈只算最后一次。
   effective evs =
     let lastFeedback = Map.fromList [(f.lesson, e.at) | e@Event{body = EFeedback f} <- evs]
-        lastCritique = Map.fromList [((c.lesson, c.question), e.at) | e@Event{body = ECritique c} <- evs]
         keep e = case e.body of
           EFeedback f -> Map.lookup f.lesson lastFeedback == Just e.at
-          ECritique c -> Map.lookup (c.lesson, c.question) lastCritique == Just e.at
           _ -> True
      in filter keep evs
 
@@ -170,10 +165,6 @@ buildLearner settings today lessons events =
         w = weight e
      in case e.body of
           EFeedback f -> maybe active (feedback active w day f) (Map.lookup f.lesson byId)
-          ECritique c -> maybe active (critique active c) (Map.lookup c.lesson byId)
-          EAnswer a -> case Map.lookup a.lesson byId of
-            Just l -> (like active l (0.5 * w) 0){answerCount = active.answerCount + 1}
-            Nothing -> active
           EAsked a -> maybe active (\l -> like active l (0.5 * w) 0) (Map.lookup a.lesson byId)
           EReplied _ -> active
           EReview r -> active{cardStates = Map.adjust (review day r.recall) r.card active.cardStates}
@@ -189,7 +180,7 @@ buildLearner settings today lessons events =
           Love -> (2, 0)
           Fine -> (0.5, 0.5)
           Meh -> (0, 2)
-        liked' = like (observe 1 observations learner l) l (w * (plus + if f.wantMore then 1 else 0)) (w * minus)
+        liked' = like (observe observations learner l) l (w * (plus + if f.wantMore then 1 else 0)) (w * minus)
         threads'
           | f.wantMore = filter (/= l.lessonId) liked'.threads <> [l.lessonId | not (continued l.lessonId)]
           | otherwise = filter (/= l.lessonId) liked'.threads
@@ -201,22 +192,11 @@ buildLearner settings today lessons events =
 
   continued previous = any (\l -> l.plan.thread == Just previous) lessons
 
-  -- 第 1 题（理解）比课程难度低半级，第 3 题（迁移）高半级。
-  critique learner c l =
-    let dq = l.plan.difficulty + 0.5 * fromIntegral (c.question - 2)
-        good = c.score >= 2
-        observations = case (good, c.hints > 0) of
-          (True, False) -> [AtLeastActual dq]
-          (True, True) -> [AtLeastPotential (dq + 0.5)]
-          (False, True) -> [AtMostPotential dq]
-          (False, False) -> [AtMostActual (dq - 0.5)]
-     in observe 0.5 observations learner l
-
   -- 按观察更新分支、部类与总体；分支、部类第一次有证据时从上一层的估计出发。
-  observe scale observations learner l =
+  observe observations learner l =
     let key = l.plan.category
         part = (parseCategory key).part
-        r = learner.settings.rate * scale
+        r = learner.settings.rate
         overall' = update (r * 0.25) observations learner.overall
         partStart = Map.findWithDefault learner.overall part learner.partBands
         partBand' = update (r * 0.5) observations partStart

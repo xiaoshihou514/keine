@@ -1,4 +1,4 @@
--- | 程序的共享环境，以及后台任务（备课、点评、答疑）的进度。
+-- | 程序的共享环境，以及后台任务（备课、答疑）的进度。
 module Keine.Env (
   Env (..),
   Jobs (..),
@@ -43,8 +43,6 @@ data Preparing = Preparing
 data Jobs = Jobs
   { preparing :: [Preparing]
   -- ^ 本轮备课的各课；为空表示没有在备课。
-  , critiquing :: Set.Set (Text, Int)
-  -- ^ 正在点评的作答：课的编号、第几题。
   , replying :: Set.Set Text
   -- ^ 正在回答提问的课。
   }
@@ -76,7 +74,7 @@ newEnv config = do
   primary <- find config.llm.primaryModel
   fallback <- traverse find config.llm.fallbackModel
   mentorModel <- maybe (pure primary) find config.mentor.model
-  jobs <- newTVarIO (Jobs [] Set.empty Set.empty)
+  jobs <- newTVarIO (Jobs [] Set.empty)
   pure Env{config, taxonomy, store, llm, http, logger, pedagogy, primary, fallback, mentorModel, jobs}
 
 -- | 本机时区的今天。
