@@ -47,7 +47,7 @@
 
 ## 用法
 
-需要 GHC 9.14.2（或 9.12.4）与 cabal 3.18。白泽和陆吾的 0.2.1 通过 Git 标签引入，见 `cabal.project`。
+需要 GHC 9.14.2（或 9.12.4）与 cabal 3.18。白泽和陆吾的 0.2.1 从 GitHub 引入；`v0.2.1` 标签之后的改进还没有打新标签，`cabal.project` 按两个库 README 的做法锁定到具体提交。
 
 ```sh
 cabal build

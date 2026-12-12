@@ -28,7 +28,6 @@ import Keine.Search (Hit (..), readWikipedia, searchNews, searchWikipedia, wikip
 import Keine.Text (tshow)
 import Keine.Types (Source (..))
 import Luwu qualified as L
-import Luwu.Agent.Tool qualified as LT
 
 data Research = Research
   { http :: Http
@@ -115,7 +114,7 @@ newtype PageParams = PageParams Text
 instance FromJSON PageParams where
   parseJSON = withObject "PageParams" \o -> PageParams <$> o .: "url"
 
-researchTools :: Research -> [LT.SomeTool]
+researchTools :: Research -> [L.SomeTool]
 researchTools research =
   [ compiled searchWikipediaTool
   , compiled readWikipediaTool
@@ -123,7 +122,7 @@ researchTools research =
   , compiled readPageTool
   ]
  where
-  exhausted what = LT.errorToolResult (what <> "的次数已经用完。请根据已有的材料完成任务。")
+  exhausted what = L.errorToolResult (what <> "的次数已经用完。请根据已有的材料完成任务。")
 
   searchWikipediaTool =
     L.agentTool
@@ -144,7 +143,7 @@ researchTools research =
             let lang' = fromMaybe "zh" lang
             outcome <- searchWikipedia research.http lang' query
             case outcome of
-              Left problem -> pure (LT.errorToolResult ("检索失败：" <> problem))
+              Left problem -> pure (L.errorToolResult ("检索失败：" <> problem))
               Right [] -> pure (textResult ("没有找到与「" <> query <> "」相关的条目。换个说法或换个语种试试。"))
               Right hits -> do
                 remember research hits
@@ -168,7 +167,7 @@ researchTools research =
           else do
             outcome <- readWikipedia research.http research.pageChars lang title
             case outcome of
-              Left problem -> pure (LT.errorToolResult ("读取失败：" <> problem))
+              Left problem -> pure (L.errorToolResult ("读取失败：" <> problem))
               Right text -> do
                 let url = "https://" <> lang <> ".wikipedia.org/wiki/" <> T.replace " " "_" title
                 modifyIORef' research.visited (Set.insert (normalizeUrl url))
@@ -192,7 +191,7 @@ researchTools research =
           else do
             outcome <- searchNews research.http (fromMaybe "zh-CN" market) query
             case outcome of
-              Left problem -> pure (LT.errorToolResult ("检索失败：" <> problem))
+              Left problem -> pure (L.errorToolResult ("检索失败：" <> problem))
               Right [] -> pure (textResult ("没有找到与「" <> query <> "」相关的报道。"))
               Right hits -> do
                 remember research hits
@@ -214,7 +213,7 @@ researchTools research =
             Nothing -> finish url =<< readArticle research.reader url
    where
     finish url = \case
-      Left problem -> pure (LT.errorToolResult ("读取失败：" <> problem <> "。换一个来源试试。"))
+      Left problem -> pure (L.errorToolResult ("读取失败：" <> problem <> "。换一个来源试试。"))
       Right text -> do
         modifyIORef' research.visited (Set.insert (normalizeUrl url))
         pure (textResult ("地址：" <> url <> "\n字数：" <> tshow (T.length text) <> "\n\n" <> text))

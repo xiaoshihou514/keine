@@ -32,7 +32,7 @@ base_url = "http://127.0.0.1:10100/v1"
 context_window = 200000
 models = [
   { id = "gpt-5.6-luna", reasoning = true },
-  "anthropic/claude-sonnet-5-5",
+  { id = "anthropic/claude-sonnet-5-5", reasoning = true },
   "cursor/grok-4.7",
 ]
 

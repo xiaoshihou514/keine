@@ -3,7 +3,8 @@
 模型用“提供商:模型”指明，例如 @google:gemini-4-hydrogen@、@local-proxy:gpt-5.6-luna@。
 内置提供商（Google、Anthropic、OpenAI 等）的模型取自白泽编译时嵌入的目录，认证按白泽的规则
 从环境变量读取，例如 Google 读 @GEMINI_API_KEY@。反代不在目录里，这里用 'B.chatModelFields'
-构造模型；不要求密钥的反代用白泽的无认证补全实现。输出上限、超时与重试交给陆吾的请求设置。
+构造模型，交给白泽的 'B.openAICompatibleProviderOptions'：它按是否需要密钥选好认证与补全实现，
+并把提供方编号与地址写进每个模型。输出上限、超时与重试交给陆吾的请求设置。
 -}
 module Keine.Llm (
   LlmConfig (..),
@@ -17,7 +18,6 @@ module Keine.Llm (
 
 import Keine.Json (configOptions)
 import Baize.AI qualified as B
-import Baize.Api.OpenAICompletions (openAICompletionsApi, openAICompletionsKeylessApi)
 import Baize.ModelSchema (ModelThinkingLevel (..), ThinkingLevel (..))
 import Data.Aeson (FromJSON (..), Options (..), ToJSON (..), Value (..), genericParseJSON, genericToJSON, object, withObject, (.!=), (.:), (.:?), (.=))
 import Data.Map.Strict qualified as Map
@@ -25,7 +25,6 @@ import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import GHC.Generics (Generic)
-import Luwu.Agent.Config (StreamFn)
 import Luwu qualified as L
 import Luwu.Ai qualified as AI
 import Luwu.Baize (streamWithBaize, toLuwuModel)
@@ -93,7 +92,7 @@ instance ToJSON LlmConfig where
 data Llm = Llm
   { config :: LlmConfig
   , models :: B.Models
-  , streamFn :: StreamFn
+  , streamFn :: L.StreamFn
   , thinking :: AI.ThinkingLevel
   , requestOptions :: L.AgentRequestOptions
   -- ^ 交给陆吾 'L.Agent' 的请求设置：输出上限、超时与重试。
@@ -131,16 +130,14 @@ parseThinking = \case
 proxyProvider :: ProxyConfig -> IO B.Provider
 proxyProvider proxy =
   B.createProvider
-    (B.createProviderOptions proxy.proxyId (B.ApiKeyOnly auth) (B.ChatByApi [chat] Map.empty))
+    (B.openAICompatibleProviderOptions proxy.proxyId proxy.baseUrl auth (map (chatModel proxy) proxy.models))
       { B.cpName = Just proxy.proxyId
-      , B.cpBaseUrl = Just proxy.baseUrl
-      , B.cpModels = [B.AnyChat (B.SomeModel (chatModel proxy m)) | m <- proxy.models]
       }
  where
-  -- 不要求密钥的反代：keylessAuth 只声明“已配置”，还要显式选白泽的无认证补全实现，请求才不带 Authorization。
-  (auth, chat) = case proxy.apiKeyEnv of
-    Nothing -> (B.keylessAuth (proxy.proxyId <> "（无需密钥）"), B.someChatApi openAICompletionsKeylessApi)
-    Just variable -> (B.envApiKeyAuth (proxy.proxyId <> " 接口密钥") [variable], B.someChatApi openAICompletionsApi)
+  -- 不写密钥变量的反代按无需认证处理，请求不带 Authorization。
+  auth = case proxy.apiKeyEnv of
+    Nothing -> B.CompatibleKeyless
+    Just variable -> B.CompatibleApiKey (B.envApiKeyAuth (proxy.proxyId <> " 接口密钥") [variable])
 
 -- | 反代上的一个聊天模型。支持推理的模型把 xhigh 显式映射为服务接受的字符串，否则白泽会降为 high。
 chatModel :: ProxyConfig -> ProxyModel -> B.Model 'B.OpenAICompletions

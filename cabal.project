@@ -3,17 +3,20 @@ packages: .
 -- 与白泽、陆吾、aya 使用同一个索引快照。
 index-state: 2026-12-10T19:35:19Z
 
--- 按两个库 README 的说明，用 Git 标签引入。
+-- 按两个库 README 的说明从 GitHub 引入。两个库的 0.2.1 在标签 v0.2.1 之后又有改进
+-- （中文错误信息、校验失败不再回显参数、RequestStart 事件、兼容服务的提供方构造器等），
+-- 包版本号仍是 0.2.1，尚未打新标签，所以这里按 README 的做法把 tag 换成完整的提交哈希。
+-- 陆吾这个提交的 cabal.project 联测的正是下面这个白泽提交。
 source-repository-package
   type: git
   location: https://github.com/xiaoshihou514/baize.git
-  tag: v0.2.1
+  tag: 7014e0811c64fef830153cce398a35ccd83e9720
   subdir: baize-core baize-ai
 
 source-repository-package
   type: git
   location: https://github.com/xiaoshihou514/luwu.git
-  tag: v0.2.1
+  tag: 2f795e36c81696c3bb3364fa70dd6a42d5a3fa27
   subdir: . luwu-ai luwu-schema luwu-baize
 
 -- 两个 README 都要求：GHC 9.14 下放宽这两个 TLS 间接依赖对 base 的上界。

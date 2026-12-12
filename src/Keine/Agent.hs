@@ -1,5 +1,6 @@
-{- | 运行陆吾智能体的公共部件：提示一次、没交卷时催一次、整体有时限、主模型不合格时换备用模型；
-以及工具结果与参数模式的写法。备课与答疑都用这里的部件。
+{- | 运行陆吾智能体的公共部件：提示一次、没交卷时催一次、整体有时限、主模型没交卷时换备用模型；
+以及工具结果与参数模式的写法。备课与答疑都用这里的部件。做法与陆吾的交卷示例（@example/Submit.hs@）
+相同：应用保管收稿结果，确认已交卷就结束本轮，每次尝试用新的智能体。
 -}
 module Keine.Agent (
   -- * 运行
@@ -39,7 +40,6 @@ import Keine.Llm (Llm (..))
 import Keine.Log (Log, alert, say, warn, within)
 import Keine.Text (cleanText, tshow)
 import Luwu qualified as L
-import Luwu.Agent.Tool qualified as LT
 import Luwu.Ai qualified as AI
 import Luwu.Schema.Builders qualified as S
 import System.Timeout (timeout)
@@ -63,8 +63,9 @@ data Runner = Runner
   }
 
 {- | 运行一次智能体：提示一次；交卷工具没有写入 @slot@ 时再催一次（只给两轮）。整体有时限。
+同一批里既读资料又交卷时，确认已交卷就不再请求下一轮。
 -}
-runAgent :: Runner -> Text -> (Text, AI.Model) -> Text -> [LT.SomeTool] -> Text -> Text -> IORef (Maybe a) -> IO (Run a)
+runAgent :: Runner -> Text -> (Text, AI.Model) -> Text -> [L.SomeTool] -> Text -> Text -> IORef (Maybe a) -> IO (Run a)
 runAgent runner label (name, model) system tools prompt nudge slot = do
   let options :: L.AgentOptions Void
       options =
@@ -79,6 +80,9 @@ runAgent runner label (name, model) system tools prompt nudge slot = do
           }
   agent <- L.newAgentWithRequestOptions runner.llm.requestOptions options
   L.setTurnLimit agent (Just runner.turns)
+  L.setFinishTurn agent $ Just \_ _ -> do
+    submitted <- readIORef slot
+    pure (L.EndTurn <$ submitted)
   let logger = within label runner.logger
   pulse <- newPulse
   _ <- L.subscribe agent (logEvent logger pulse)
@@ -128,22 +132,25 @@ withFallback logger primary fallback attempt = do
           }
     _ -> pure first
 
--- | 心跳用的状态：上次写日志的时刻、此后收到的流式片段数、当前是第几轮。
+-- | 心跳用的状态：上次写日志的时刻、此后收到的流式片段数、当前是第几轮、本轮请求发出的时刻。
 data Pulse = Pulse
   { lastLine :: IORef UTCTime
   , chunks :: IORef Int
   , turn :: IORef Int
+  , requestedAt :: IORef (Maybe UTCTime)
   }
 
 newPulse :: IO Pulse
-newPulse = Pulse <$> (newIORef =<< getCurrentTime) <*> newIORef 0 <*> newIORef 0
+newPulse = Pulse <$> (newIORef =<< getCurrentTime) <*> newIORef 0 <*> newIORef 0 <*> newIORef Nothing
 
 logLine :: Log -> Pulse -> (Log -> Text -> IO ()) -> Text -> IO ()
 logLine logger pulse level line = do
   level logger line
   writeIORef pulse.lastLine =<< getCurrentTime
 
--- | 一分钟没有新日志时写一行，说明模型是在生成，还是没有动静（排队、思考或重试）。
+{- | 一分钟没有新日志时写一行，说明模型是在生成，还是请求发出后还没有输出（排队、思考或重试）。
+请求发出的时刻来自陆吾的 @RequestStart@ 事件。
+-}
 heartbeat :: Log -> Pulse -> IO ()
 heartbeat logger pulse = forever do
   threadDelay 15_000_000
@@ -153,17 +160,21 @@ heartbeat logger pulse = forever do
   when (quiet >= 60) do
     received <- atomicModifyIORef' pulse.chunks (0,)
     round' <- readIORef pulse.turn
+    requested <- readIORef pulse.requestedAt
+    let waited = maybe quiet (\t -> round (diffUTCTime now t)) requested
     logLine logger pulse say $
       "第 " <> tshow round' <> " 轮："
         <> if received > 0
           then "模型正在写，过去 " <> tshow quiet <> " 秒收到 " <> tshow received <> " 段输出"
-          else "已经 " <> tshow quiet <> " 秒没有收到输出（可能在排队、思考或重试）"
+          else "请求已发出 " <> tshow waited <> " 秒，还没有收到输出（可能在排队、思考或重试）"
 
 logEvent :: Log -> Pulse -> L.AgentListener Void
 logEvent logger pulse event _ = case event of
-  L.TurnStart -> do
-    n <- atomicModifyIORef' pulse.turn (\k -> (k + 1, k + 1))
-    logLine logger pulse say ("第 " <> tshow n <> " 轮：请求模型")
+  L.TurnStart -> atomicModifyIORef' pulse.turn (\k -> (k + 1, ()))
+  L.RequestStart provider modelId -> do
+    n <- readIORef pulse.turn
+    writeIORef pulse.requestedAt . Just =<< getCurrentTime
+    logLine logger pulse say ("第 " <> tshow n <> " 轮：请求 " <> provider.providerName <> " 的 " <> modelId)
   L.MessageUpdate{} -> atomicModifyIORef' pulse.chunks (\k -> (k + 1, ()))
   L.ToolExecutionStart _ tool arguments -> logLine logger pulse say ("调用 " <> tool <> "（" <> describeArguments arguments <> "）")
   L.ToolExecutionEnd _ tool result isError _
@@ -176,7 +187,16 @@ logEvent logger pulse event _ = case event of
       , "，输出 " <> tshow message.usage.output <> " 词元"
       , maybe "" (\problem -> "，模型出错：" <> T.take 200 problem) message.errorMessage
       ]
+        <> [ "；白泽的诊断：" <> T.intercalate "、" (map describeDiagnostic diagnostics)
+           | Just diagnostics <- [message.diagnostics]
+           , not (null diagnostics)
+           ]
   _ -> pure ()
+
+-- | 诊断写成“种类（细节）”，例如思考等级被调整时的 @thinking_level_adjusted（requested=xhigh，effective=high）@。
+describeDiagnostic :: AI.Diagnostic -> Text
+describeDiagnostic diagnostic =
+  diagnostic.kind <> maybe "" (\details -> "（" <> describeArguments (Object details) <> "）") diagnostic.details
 
 -- | 工具参数写成“键=值”：文字截到 40 个字，数组只写项数，对象只写字段数。
 describeArguments :: Value -> Text
@@ -196,18 +216,18 @@ describeArguments = \case
 -- 工具
 --------------------------------------------------------------------------------
 
-compiled :: LT.AgentTool p -> LT.SomeTool
-compiled tool = either (error . ("工具的参数模式有误：" <>) . show) id (LT.compileTool tool)
+compiled :: L.AgentTool p -> L.SomeTool
+compiled tool = either (error . ("工具的参数模式有误：" <>) . show) id (L.compileTool tool)
 
-textResult :: Text -> LT.ToolResult
-textResult text = LT.toolResult [AI.mkText text]
+textResult :: Text -> L.ToolResult
+textResult text = L.toolResult [AI.mkText text]
 
 -- | 交卷成功：结果带上结束提示，同一批工具都结束时循环不再请求模型。
-stopResult :: Text -> LT.ToolResult
-stopResult = LT.terminating . textResult
+stopResult :: Text -> L.ToolResult
+stopResult = L.terminating . textResult
 
-problemsResult :: [Text] -> LT.ToolResult
-problemsResult problems = LT.errorToolResult ("没有通过检查，请改正后重新提交：\n" <> T.unlines (map ("- " <>) problems))
+problemsResult :: [Text] -> L.ToolResult
+problemsResult problems = L.errorToolResult ("没有通过检查，请改正后重新提交：\n" <> T.unlines (map ("- " <>) problems))
 
 annotated :: Text -> S.Annotations
 annotated text = S.defaultAnnotations{S.description = Just text}

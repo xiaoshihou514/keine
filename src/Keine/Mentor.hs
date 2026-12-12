@@ -63,7 +63,7 @@ replyQuestion env lesson dialogue question = do
                , ""
                , question
                , ""
-               , "请回答。课文里有答案的，指出在哪里并换个角度讲清楚；课文没讲到的，必要时检索核实后再答，拿不准的明说。若问题说明他有误解，先点出误解。最后可以反问一句，引他自己再往前想一步。用 submit_reply 提交。"
+               , "请回答。课文里有答案的，指出在哪里并换个角度讲清楚；课文没讲到的，必要时检索核实后再答，拿不准的明说。只有问题里确实含有错误的前提时，才先指出它；不要替他假设一个误解再去纠正。最后可以反问一句，引他自己再往前想一步。用 submit_reply 提交。"
                ]
   run <- runAgent (runner env settings.thinkingLevel settings.maxTurns settings.timeoutMinutes) label env.mentorModel mentorSystem (researchTools research <> [compiled tool]) prompt "请现在用 submit_reply 提交回答。" slot
   case run.value of
