@@ -2,13 +2,33 @@
 <section class="atlas" aria-labelledby="map-heading">
   <h1 id="map-heading" class="sheet-title">认知地图</h1>
   <div class="atlas-intro">
-    <p>每一行的蓝色区间是你在这个方向上的<b>最近发展区</b>：左端是你独立能读懂的难度，右端是借助锚点与旁批能读懂的难度（刻度 1 到 10）。课程的难度就落在区间里。没有记录的方向暂时借用所属部类或总体的估计，以浅色显示。</p>
+    <p>每一行的蓝色区间是你在这个方向上的<b>最近发展区</b>：左端是你独立能读懂的难度，右端是借助锚点与旁批能读懂的难度（刻度 1 到 10）。课程的难度就落在区间里。每个方向的估计是总体、部类、分支三层之和，所以任何一课的反馈都会带动所有方向；还没有自己记录的方向以浅色显示。</p>
     <div class="overall">
       <p class="label">总体</p>
       {{#overall}}{{> _ruler}}{{/overall}}
-      <p class="muted">已上 {{lesson_total}} 课，反馈 {{feedback_count}} 次。</p>
+      <p class="muted">已上 {{lesson_total}} 课，反馈 {{feedback_count}} 次。{{streak_note}}</p>
+      <p class="muted">选题的冷门度 {{obscurity}}（1 到 5）：{{obscurity_note}}。</p>
     </div>
   </div>
+
+  <section class="queue" aria-labelledby="queue-heading">
+    <h2 id="queue-heading" class="minor">调度队列</h2>
+    <p class="part-note">排课仿操作系统的多级反馈队列：每个方向是一个线程，优先级 = {{pri_max}} − 近期占用 ÷ 4 − nice × 2。刚上过的方向占用高、优先级低，歇久了升回最高的队列；喜欢的方向 nice 为负，回来得更勤。下面是现在排在最前面的方向（负载 {{queue_load}}）。</p>
+    <table class="threads">
+      <thead><tr><th scope="col">方向</th><th scope="col">优先级</th><th scope="col">nice</th><th scope="col">近期占用</th><th scope="col">闲置（天）</th></tr></thead>
+      <tbody>
+        {{#queue}}
+        <tr{{#series}} class="is-series"{{/series}}>
+          <th scope="row">{{name}}{{#boosted}} <span class="muted">久未上，已提升</span>{{/boosted}}</th>
+          <td><span class="meter" style="--v:{{priority_pct}}%"></span> <span class="num">{{priority}}</span></td>
+          <td class="num">{{nice}}</td>
+          <td class="num">{{recent}}</td>
+          <td class="num">{{idle}}</td>
+        </tr>
+        {{/queue}}
+      </tbody>
+    </table>
+  </section>
 
   <div class="parts">
     {{#parts}}
@@ -34,6 +54,24 @@
     </section>
     {{/parts}}
   </div>
+
+  <section class="lenses">
+    <h2 class="minor">地域</h2>
+    <ul class="facets">{{#regions}}<li><b>{{name}}</b><span class="meter{{^interest_known}} is-prior{{/interest_known}}" style="--v:{{interest_pct}}%"><span class="sr">{{interest_pct}}%</span></span><span class="muted">{{description}}</span></li>{{/regions}}</ul>
+  </section>
+
+  <section class="lenses">
+    <h2 class="minor">时代</h2>
+    <ul class="facets">{{#eras}}<li><b>{{name}}</b><span class="meter{{^interest_known}} is-prior{{/interest_known}}" style="--v:{{interest_pct}}%"><span class="sr">{{interest_pct}}%</span></span><span class="muted">{{description}}</span></li>{{/eras}}</ul>
+  </section>
+
+  {{#has_topics}}
+  <section class="lenses">
+    <h2 class="minor">主题</h2>
+    <p class="tags">{{#liked_topics}}<span>{{.}}</span>{{/liked_topics}}</p>
+    <p class="tags is-low">{{#disliked_topics}}<span>{{.}}</span>{{/disliked_topics}}</p>
+  </section>
+  {{/has_topics}}
 
   <section class="lenses">
     <h2 class="minor">视角偏好</h2>

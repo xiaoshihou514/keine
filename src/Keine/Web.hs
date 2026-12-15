@@ -6,8 +6,11 @@
 由定时器在登录桌面之前启动时，可以设 'waitForDesktop'：先等桌面会话起来再打开页面，
 等待期间不算空闲，空闲从页面打开时才开始计时。
 
-表单一律用 POST 提交，处理后重定向回页面（提交后刷新不会重复提交）。答疑在后台线程里进行，
-页面在有未完成的任务时每隔几秒自动刷新。只监听配置里的地址，默认本机。
+表单一律用 POST 提交，处理后重定向回页面（提交后刷新不会重复提交）。备课、出候选、答疑与重讲
+都在后台线程里进行，页面在有未完成的任务时每隔几秒自动刷新。只监听配置里的地址，默认本机。
+
+页面报到时带上正在读的课，据此累计每课的停留时间；连同点开参考资料的次数，下课时写进记录，
+作为兴趣的旁证。
 -}
 module Keine.Web (serve) where
 
@@ -16,7 +19,7 @@ import Control.Concurrent.Async (race_)
 import Control.Concurrent.MVar
 import Control.Concurrent.STM
 import Control.Exception (SomeException, displayException, finally, try)
-import Control.Monad (unless, void, when)
+import Control.Monad (forM_, join, unless, void, when)
 import Data.List (isPrefixOf)
 import Data.IORef
 import Data.Streaming.Network (bindPortTCP, bindRandomPortTCP)
@@ -35,9 +38,9 @@ import Keine.Config
 import Keine.Daily
 import Keine.Env
 import Keine.Log (alert, recentLines, say, warn)
-import Keine.Mentor (replyQuestion)
+import Keine.Mentor (replyQuestion, rewriteSection)
 import Keine.Planner (planTopic)
-import Keine.Store (appendEvent, loadLesson)
+import Keine.Store (appendEvent, loadLesson, loadMenu)
 import Keine.Taxonomy
 import Keine.Text (tshow)
 import Keine.Types
@@ -48,6 +51,7 @@ import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket, setHost, se
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode (..))
 import System.Process (proc, readCreateProcessWithExitCode, readProcessWithExitCode)
+import Text.Read (readMaybe)
 import System.FilePath (takeExtension, (</>))
 import Text.Mustache (PName (..), compileMustacheDir, renderMustache)
 
@@ -79,8 +83,15 @@ serve env = do
     writeIORef activity =<< getCurrentTime
     writeIORef opening False
   race_ (runSettingsSocket settings socket (touch (app env quit))) (watch opening activity quit)
+  flushEngagement
   say env.logger "下课"
  where
+  -- 把这次运行里各课的停留时间与点开参考资料的次数写进记录。
+  flushEngagement = do
+    totals <- readTVarIO env.engagement
+    forM_ (Map.toList totals) \(lesson, (seconds, sourceClicks)) ->
+      when (seconds > 0 || sourceClicks > 0) (void (appendEvent env.store (EEngaged Engaged{lesson, seconds, sourceClicks})))
+
   -- 每十秒看一次：点了“下课”，或页面已经关了足够久、也没有进行中的任务，就结束。还在等桌面时不算空闲。
   watch opening activity quit = do
     threadDelay 10_000_000
@@ -91,7 +102,7 @@ serve env = do
     running <- atomically do
       preparing <- busy env
       jobs <- readTVar env.jobs
-      pure (preparing || not (Set.null jobs.replying))
+      pure (preparing || jobs.menuBusy || not (Set.null jobs.replying) || not (Set.null jobs.rewriting))
     let idle = not waiting && diffUTCTime now last' > fromIntegral (env.config.idleMinutes * 60)
     unless (not running && (quitting || idle)) (watch opening activity quit)
 
@@ -154,20 +165,29 @@ route env quit request = case (requestMethod request, pathInfo request) of
   ("GET", []) -> do
     c <- common "today"
     jobs <- readTVarIO env.jobs
-    logLines <- if c.generating then recentLines 10 env.logger else pure []
-    render "index" (indexView c env.taxonomy jobs.preparing logLines)
+    logLines <- if c.generating || jobs.menuBusy then recentLines 10 env.logger else pure []
+    menu <- loadMenu env.store
+    render "index" (indexView c env.taxonomy jobs.preparing logLines menu jobs.menuBusy)
   ("GET", ["lesson", lid]) -> do
     c <- common "today"
     case Map.lookup lid c.snap.lessonMap of
       Nothing -> notFound
       Just lesson -> do
         jobs <- readTVarIO env.jobs
-        render "lesson" (lessonView c lesson (Set.member lid jobs.replying))
+        render "lesson" (lessonView c lesson (Set.member lid jobs.replying) (Set.fromList [k | (l, k) <- Set.toList jobs.rewriting, l == lid]))
   ("GET", ["review"]) -> common "review" >>= render "review" . reviewView
-  ("GET", ["map"]) -> common "map" >>= render "map" . (`mapView` env.taxonomy)
+  ("GET", ["map"]) -> common "map" >>= \c -> render "map" (mapView c env.taxonomy env.config.scheduler)
   ("GET", ["archive"]) -> common "archive" >>= render "archive" . archiveView
   ("GET", ["static", file]) -> static file
-  ("GET", ["ping"]) -> pure (responseLBS status204 [] "")
+  -- 页面报到。带着 lesson 参数时，给这一课记半分钟的停留（一次运行里每课最多记四小时）。
+  ("GET", ["ping"]) -> do
+    case join (lookup "lesson" (queryString request)) of
+      Just raw -> atomically (modifyTVar' env.engagement (Map.insertWith (\_ (s, k) -> (min 14400 (s + 30), k)) (decodeUtf8Lenient raw) (30, 0)))
+      Nothing -> pure ()
+    pure (responseLBS status204 [] "")
+  ("POST", ["lesson", lid, "source"]) -> do
+    atomically (modifyTVar' env.engagement (Map.insertWith (\_ (s, k) -> (s, k + 1)) lid (0, 1)))
+    pure (responseLBS status204 [] "")
   ("POST", ["quit"]) -> do
     c <- common ""
     response <- render "message" (messageView c "下课了" "记录都已保存，这个页面可以关掉了。下次启动时再见。")
@@ -177,7 +197,7 @@ route env quit request = case (requestMethod request, pathInfo request) of
     form <- formOf request
     case (parseEnum (field "felt" form), parseEnum (field "liking" form)) of
       (Just felt, Just liking) -> do
-        _ <- appendEvent env.store (EFeedback Feedback{lesson = lesson.lessonId, felt, liking, wantMore = field "want_more" form == "on", comment = T.strip (field "comment" form)})
+        _ <- appendEvent env.store (EFeedback Feedback{lesson = lesson.lessonId, felt, liking, wantMore = field "want_more" form == "on", comment = T.strip (field "comment" form), known = parseEnum (field "known" form)})
         redirect ("/lesson/" <> lid <> "?saved=1#feedback")
       _ -> redirect ("/lesson/" <> lid <> "#feedback")
   ("POST", ["lesson", lid, "ask"]) -> withLesson lid \lesson -> do
@@ -201,14 +221,46 @@ route env quit request = case (requestMethod request, pathInfo request) of
         _ <- appendEvent env.store (EReview Review{card = field "card" form, recall})
         redirect "/review"
       _ -> redirect "/review"
-  ("POST", ["generate"]) -> do
+  -- 把一节讲浅一点或讲深一点。
+  ("POST", ["lesson", lid, "section", index, "rewrite"]) -> withLesson lid \lesson -> do
     form <- formOf request
-    snap <- snapshot env
-    let hasToday = any (\l -> l.day == snap.day) snap.lessons
-        n = if field "mode" form == "extra" || hasToday then 1 else env.config.lessonsPerDay
-    plans <- planFor env snap n
-    _ <- startPreparation env plans
+    let k = fromMaybe 0 (readMaybe (T.unpack index)) :: Int
+    case parseEnum (field "direction" form) of
+      Just direction | k >= 1 && k <= length lesson.sections -> do
+        fresh <- atomically do
+          jobs <- readTVar env.jobs
+          let already = Set.member (lid, k) jobs.rewriting
+          unless already (writeTVar env.jobs jobs{rewriting = Set.insert (lid, k) jobs.rewriting})
+          pure (not already)
+        when fresh . void . forkIO $
+          rewriteSection env lesson k direction
+            `finally` atomically (modifyTVar' env.jobs \j -> j{rewriting = Set.delete (lid, k) j.rewriting})
+        redirect ("/lesson/" <> lid <> "#s" <> tshow k)
+      _ -> redirect ("/lesson/" <> lid)
+  -- 今天还没有课：菜单里有候选就取（勾选的优先，否则按顺序），没有就先出一份菜单。
+  ("POST", ["generate"]) -> do
+    picks <- takeFromMenu env Nothing env.config.lessonsPerDay
+    if null picks
+      then void (refreshMenu env)
+      else do
+        snap <- snapshot env
+        void (startPreparation env (candidatePlans snap picks))
     redirect "/"
+  -- 在候选里勾选：留到下次，或者现在就备。
+  ("POST", ["menu", "choose"]) -> do
+    pairs <- pairsOf request
+    let ids = [v | ("pick", v) <- pairs]
+        now = lookup "action" pairs == Just "now"
+    recordChoice env ids
+    running <- atomically (busy env)
+    when (now && not (null ids) && not running) do
+      picks <- takeFromMenu env (Just ids) 0
+      snap <- snapshot env
+      void (startPreparation env (candidatePlans snap picks))
+    redirect (if now then "/" else "/#menu")
+  ("POST", ["menu", "refresh"]) -> do
+    _ <- refreshMenu env
+    redirect "/#menu"
   ("POST", ["request"]) -> do
     form <- formOf request
     snap <- snapshot env
@@ -257,10 +309,14 @@ route env quit request = case (requestMethod request, pathInfo request) of
     ".ico" -> "image/x-icon"
     _ -> "application/octet-stream"
 
-formOf :: Request -> IO (Map.Map Text Text)
-formOf request = do
+-- | 表单的全部键值，保留重复的键（多选框）。
+pairsOf :: Request -> IO [(Text, Text)]
+pairsOf request = do
   body <- strictRequestBody request
-  pure (Map.fromList [(decodeUtf8Lenient k, decodeUtf8Lenient v) | (k, v) <- parseSimpleQuery (BL.toStrict body)])
+  pure [(decodeUtf8Lenient k, decodeUtf8Lenient v) | (k, v) <- parseSimpleQuery (BL.toStrict body)]
+
+formOf :: Request -> IO (Map.Map Text Text)
+formOf request = Map.fromList <$> pairsOf request
 
 field :: Text -> Map.Map Text Text -> Text
 field key = fromMaybe "" . Map.lookup key

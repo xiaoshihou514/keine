@@ -1,4 +1,4 @@
--- | 程序的共享环境，以及后台任务（备课、答疑）的进度。
+-- | 程序的共享环境，以及后台任务（备课、出候选、答疑、重讲）的进度。
 module Keine.Env (
   Env (..),
   Jobs (..),
@@ -13,6 +13,7 @@ module Keine.Env (
 
 import Control.Concurrent.STM
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -45,6 +46,10 @@ data Jobs = Jobs
   -- ^ 本轮备课的各课；为空表示没有在备课。
   , replying :: Set.Set Text
   -- ^ 正在回答提问的课。
+  , rewriting :: Set.Set (Text, Int)
+  -- ^ 正在重讲的节：课的编号、第几节。
+  , menuBusy :: Bool
+  -- ^ 正在出候选菜单。
   }
 
 data Env = Env
@@ -58,7 +63,11 @@ data Env = Env
   , primary :: (Text, AI.Model)
   , fallback :: Maybe (Text, AI.Model)
   , mentorModel :: (Text, AI.Model)
+  , topicsModel :: (Text, AI.Model)
+  , reviewModel :: (Text, AI.Model)
   , jobs :: TVar Jobs
+  , engagement :: TVar (Map.Map Text (Int, Int))
+  -- ^ 本次运行里各课的停留秒数与点开参考资料的次数，下课时写进记录。
   }
 
 newEnv :: Config -> IO Env
@@ -74,8 +83,12 @@ newEnv config = do
   primary <- find config.llm.primaryModel
   fallback <- traverse find config.llm.fallbackModel
   mentorModel <- maybe (pure primary) find config.mentor.model
-  jobs <- newTVarIO (Jobs [] Set.empty)
-  pure Env{config, taxonomy, store, llm, http, logger, pedagogy, primary, fallback, mentorModel, jobs}
+  topicsModel <- maybe (pure primary) find config.topics.model
+  -- 审稿默认用备用模型：与作者不同的模型更容易看出问题。
+  reviewModel <- maybe (pure (fromMaybe primary fallback)) find config.review.model
+  jobs <- newTVarIO (Jobs [] Set.empty Set.empty False)
+  engagement <- newTVarIO Map.empty
+  pure Env{config, taxonomy, store, llm, http, logger, pedagogy, primary, fallback, mentorModel, topicsModel, reviewModel, jobs, engagement}
 
 -- | 本机时区的今天。
 today :: IO Day

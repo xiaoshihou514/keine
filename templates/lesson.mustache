@@ -2,15 +2,21 @@
 {{#lesson}}
 <article class="lesson">
   <header class="lesson-head">
-    <p class="kicker">{{part}} <span>/</span> {{branch}} <span>·</span> {{lens}} <span>·</span> {{slot}}</p>
+    <p class="kicker">{{part}} <span>/</span> {{branch}}{{#has_place}} <span>·</span> {{place}}{{/has_place}} <span>·</span> {{lens}} <span>·</span> {{slot}}</p>
     <h1 class="lesson-title">{{title}}</h1>
     <p class="lesson-sub">{{subtitle}}</p>
     <div class="lesson-meta">
       {{#ruler}}{{> _ruler}}{{/ruler}}
-      <p class="why"><b>为何是这一课</b>{{reason}}{{#thread}} 接续：<a href="/lesson/{{id}}">《{{title}}》</a>{{/thread}}</p>
+      <p class="why"><b>为何是这一课</b>{{reason}}</p>
     </div>
   </header>
 {{/lesson}}
+  {{#has_series}}
+  <nav class="series" aria-label="系列">
+    <span class="label">系列</span>
+    <ol>{{#series}}<li>{{#current}}<b aria-current="page">{{index}}　{{title}}</b>{{/current}}{{^current}}<a href="/lesson/{{id}}">{{index}}　{{title}}</a>{{/current}}</li>{{/series}}</ol>
+  </nav>
+  {{/has_series}}
 
   <aside class="warmup" aria-labelledby="warmup-q">
     <p class="label">先猜一猜</p>
@@ -27,6 +33,21 @@
       <h2>{{heading}}</h2>
       <div class="chapter-body">{{{body_html}}}</div>
       {{#has_margin}}<aside class="margin" aria-label="旁批">{{margin}}</aside>{{/has_margin}}
+      {{#variants}}
+      <div class="variant{{#simpler}} is-simpler{{/simpler}}">
+        <p class="label">慧音重讲：{{label}}</p>
+        {{{body_html}}}
+        <p class="variant-margin">{{margin}}</p>
+      </div>
+      {{/variants}}
+      {{#pending}}<p class="pending section-pending" aria-live="polite">慧音正在重讲这一节……</p>{{/pending}}
+      {{^pending}}
+      <form class="section-tools" method="post" action="/lesson/{{lesson.id}}/section/{{index}}/rewrite">
+        <span class="muted">这一节</span>
+        <button type="submit" name="direction" value="Simpler">讲浅一点</button>
+        <button type="submit" name="direction" value="Deeper">讲深一点</button>
+      </form>
+      {{/pending}}
     </section>
     {{/sections}}
 
@@ -45,7 +66,7 @@
 
   <section class="feedback" id="feedback" aria-labelledby="fb-heading">
     <h2 id="fb-heading" class="part-title">这一课怎么样</h2>
-    <p class="part-note">这决定下一次的课：难度感受挪动你在「{{lesson.branch}}」上的区间，兴趣决定这个方向以后出现得多还是少。{{#feedback.exists}}已记下，可以随时改。{{/feedback.exists}}</p>
+    <p class="part-note">这决定下一次的课：难度感受挪动你的最近发展区（连续“太容易”会大步上调）；“早就知道”不提高难度，而是让选题更冷门；兴趣决定这个方向、地域与主题以后出现得多还是少。{{#feedback.exists}}已记下，可以随时改。{{/feedback.exists}}</p>
     <form method="post" action="/lesson/{{lesson.id}}/feedback">
       {{#feedback}}
       <fieldset class="choices">
@@ -53,10 +74,14 @@
         {{#felt}}<label class="choice"><input type="radio" name="felt" value="{{value}}" required{{#checked}} checked{{/checked}}><span><b>{{label}}</b>{{gloss}}</span></label>{{/felt}}
       </fieldset>
       <fieldset class="choices">
+        <legend>这个题目，读之前（可不选）</legend>
+        {{#novelty}}<label class="choice"><input type="radio" name="known" value="{{value}}"{{#checked}} checked{{/checked}}><span><b>{{label}}</b></span></label>{{/novelty}}
+      </fieldset>
+      <fieldset class="choices">
         <legend>兴趣</legend>
         {{#liking}}<label class="choice"><input type="radio" name="liking" value="{{value}}" required{{#checked}} checked{{/checked}}><span><b>{{label}}</b></span></label>{{/liking}}
       </fieldset>
-      <label class="check"><input type="checkbox" name="want_more"{{#want_more}} checked{{/want_more}}> 想深入：下一次接着这一课往下讲</label>
+      <label class="check"><input type="checkbox" name="want_more"{{#want_more}} checked{{/want_more}}> 想深入：做成系列，下一次接着这一课往下讲（选“很感兴趣”也会接着讲）</label>
       <label class="field">
         <span>想对慧音说的话（可不写）</span>
         <textarea name="comment" rows="3" placeholder="例如：例子再多一点；少讲人物，多讲机制">{{comment}}</textarea>
@@ -95,8 +120,15 @@
     </section>
     <section class="sources">
       <h2 class="minor">参考资料</h2>
-      <ol>{{#sources}}<li><a href="{{url}}" rel="noreferrer" target="_blank">{{title}}</a></li>{{/sources}}</ol>
-      <p class="muted">执笔：{{model}}</p>
+      <ol>{{#sources}}<li><a href="{{url}}" rel="noreferrer" target="_blank" data-source>{{title}}</a></li>{{/sources}}</ol>
+      {{#has_topics}}<p class="tags">{{#topics}}<span>{{.}}</span>{{/topics}}</p>{{/has_topics}}
+      <p class="muted">执笔：{{model}}{{#review}}　审稿：{{model}}，估计难度 {{measured}}{{#differs}}（目标 {{planned}}）{{/differs}}{{/review}}</p>
+      {{#review}}{{#has_notes}}
+      <details class="review-notes">
+        <summary>审稿人存疑的说法</summary>
+        <ul>{{#notes}}<li>{{.}}</li>{{/notes}}</ul>
+      </details>
+      {{/has_notes}}{{/review}}
     </section>
   </footer>
 </article>

@@ -3,7 +3,7 @@
 -}
 module Keine.Cli (main) where
 
-import Control.Monad (forM_, when)
+import Control.Monad (forM_, void, when)
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.IORef
 import Data.List (sortOn)
@@ -18,6 +18,9 @@ import Keine.Daily
 import Keine.Env
 import Keine.Learner
 import Keine.Llm (lookupModel)
+import Keine.Planner (Queues (..), buildQueues, planMenu)
+import Keine.Scheduler (Thread (..), queueLoad, ranking)
+import Keine.Store (loadMenu)
 import Keine.Text (tshow)
 import Keine.Types
 import Keine.Web (serve)
@@ -27,10 +30,12 @@ import Options.Applicative qualified as O
 import Options.Applicative ((<**>), (<|>))
 import System.Exit (exitFailure)
 import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
+import System.Random (initStdGen)
 
 data Command
   = Session Session
   | PlanOnly Int
+  | MakeMenu
   | Smoke (Maybe Text)
   | ShowLearner
 
@@ -63,6 +68,7 @@ parser =
       <*> (not <$> O.switch (O.long "no-open" <> O.help "不打开浏览器，只打印网址"))
   commands =
     O.command "plan" (O.info (PlanOnly <$> O.option O.auto (O.long "count" <> O.short 'n' <> O.value 3 <> O.showDefault <> O.help "排几课")) (O.progDesc "只排课、不备课：看看今天会学什么、为什么"))
+      <> O.command "menu" (O.info (pure MakeMenu) (O.progDesc "现在出一份候选菜单（调度 + 选题），打印出来；不备课"))
       <> O.command "smoke" (O.info (Smoke <$> O.optional (O.strArgument (O.metavar "提供商:模型"))) (O.progDesc "用一次工具调用检查模型接入"))
       <> O.command "learner" (O.info (pure ShowLearner) (O.progDesc "打印学习者模型"))
 
@@ -76,31 +82,50 @@ main = do
   case opts.command of
     Session run -> do
       when run.prepare do
+        let n = maybe config.lessonsPerDay (max 1) run.count
+        -- 取菜单里勾选的题目；没有勾选就按顺序取；没有菜单就先出一份。
+        first <- takeFromMenu env Nothing n
+        picks <- if null first then makeMenu env >> takeFromMenu env Nothing n else pure first
         snap <- snapshot env
-        plans <- planFor env snap (maybe config.lessonsPerDay (max 1) run.count)
-        results <- prepareBlocking env plans
+        results <- prepareBlocking env (candidatePlans snap picks)
         forM_ results \case
           Right lesson -> TIO.putStrLn ("备好：" <> lesson.lessonId <> "《" <> lesson.title <> "》")
           Left problem -> TIO.putStrLn ("没有备成：" <> problem)
+      -- 备完课出下一份菜单（后台）；只看旧课时，没有可选的候选才出。
+      menu <- loadMenu env.store
+      let remaining = maybe 0 (\m -> length [c | c <- m.candidates, not c.used]) menu
+      when (run.prepare || remaining == 0) (void (refreshMenu env))
       serve (if run.open then env else env{config = config{openCommand = ""}})
     PlanOnly n -> do
       snap <- snapshot env
-      plans <- planFor env snap n
-      forM_ plans \p ->
+      gen <- initStdGen
+      forM_ (planMenu gen config.scheduler env.taxonomy snap.learner snap.lessons snap.day config.lessonsPerDay n) \p ->
         TIO.putStrLn $
-          slotName p.slot <> "　" <> p.category <> " · " <> p.lens <> " · 难度 " <> num p.difficulty
+          slotName p.slot <> "　" <> p.category <> maybe "" (" · " <>) p.region <> maybe "" (" · " <>) p.era <> " · " <> p.lens <> " · 难度 " <> num p.difficulty
             <> "（独立 " <> num p.actual <> "，借助支架 " <> num p.potential <> "）\n　　" <> p.reason
+    MakeMenu -> do
+      menu <- makeMenu env
+      forM_ menu.candidates \c ->
+        TIO.putStrLn (c.title <> "〔" <> c.familiarity <> "〕\n　　" <> c.plan.category <> maybe "" (" · " <>) c.plan.region <> maybe "" (" · " <>) c.plan.era <> " · " <> c.plan.lens <> "\n　　" <> c.pitch)
     Smoke ref -> smoke env ref
     ShowLearner -> do
       snap <- snapshot env
       let learner = snap.learner
-      TIO.putStrLn ("总体：独立 " <> num learner.overall.actual <> "，借助支架 " <> num learner.overall.potential <> "，证据 " <> tshow learner.overall.evidence <> " 条")
-      forM_ (Map.toList learner.partBands) \(k, b) -> TIO.putStrLn ("部类 " <> k <> "：" <> num b.actual <> "–" <> num b.potential <> "（" <> tshow b.evidence <> "）")
-      forM_ (Map.toList learner.leaves) \(k, b) -> TIO.putStrLn ("分支 " <> k <> "：" <> num b.actual <> "–" <> num b.potential <> "（" <> tshow b.evidence <> "）")
+          queues = buildQueues config.scheduler env.taxonomy learner snap.lessons snap.day
+          percent likes interestOf = [name <> " " <> num (100 * interestMean (interestOf learner name)) <> "%" | name <- Map.keys likes]
+      TIO.putStrLn ("总体：独立 " <> num learner.overall.actual <> "，借助支架 " <> num learner.overall.potential <> "，证据 " <> tshow learner.overall.evidence <> " 条；连续 " <> tshow learner.streak <> "；冷门度 " <> num learner.obscurity)
+      forM_ (Map.keys learner.partEvidence) \k -> let b = partBand learner k in TIO.putStrLn ("部类 " <> k <> "：" <> num b.actual <> "–" <> num b.potential <> "（" <> tshow b.evidence <> "）")
       forM_ (sortOn (Down . snd) [(k, interestMean (leafInterest learner k)) | k <- Map.keys learner.leafLikes]) \(k, m) ->
         TIO.putStrLn ("兴趣 " <> k <> "：" <> num (100 * m) <> "%")
-      TIO.putStrLn ("待接续：" <> T.intercalate "、" learner.threads)
+      TIO.putStrLn ("地域：" <> T.intercalate "、" (percent learner.regionLikes regionInterestOf))
+      TIO.putStrLn ("时代：" <> T.intercalate "、" (percent learner.eraLikes eraInterestOf))
+      TIO.putStrLn ("视角：" <> T.intercalate "、" (percent learner.lensLikes lensInterestOf))
+      TIO.putStrLn ("主题：" <> T.intercalate "、" [t <> " " <> num (100 * m) <> "%" | (t, m) <- topicInterests learner])
+      TIO.putStrLn ("活跃的系列：" <> T.intercalate "、" [s'.root <> "（" <> tshow s'.size <> " 课）" | s' <- learner.series])
       TIO.putStrLn ("今天到期的卡片：" <> tshow (length (dueCards snap.day learner)))
+      TIO.putStrLn ("调度（分支队列，负载 " <> tshow (queueLoad queues.branches) <> "）：")
+      forM_ (take 12 (ranking queues.branches)) \(k, p, t) ->
+        TIO.putStrLn ("  " <> tshow p <> "　" <> k <> "　nice " <> tshow t.nice <> "，占用 " <> num t.recent <> "，闲置 " <> tshow t.idleDays <> " 天")
  where
   num x = T.pack (showFFloat (Just 1) x "")
 

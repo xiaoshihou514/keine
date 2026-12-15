@@ -40,13 +40,16 @@ library
     Keine.Llm
     Keine.Log
     Keine.Mentor
+    Keine.News
     Keine.Planner
     Keine.Research
+    Keine.Scheduler
     Keine.Search
     Keine.Store
     Keine.Taxonomy
     Keine.Text
     Keine.Toml
+    Keine.Topics
     Keine.Types
     Keine.View
     Keine.Web
@@ -103,6 +106,7 @@ test-suite keine-test
   build-depends:
     , aeson
     , base >=4.20 && <5
+    , bytestring
     , containers
     , keine
     , random

@@ -16,6 +16,8 @@ module Keine.Agent (
   problemsResult,
   stringField,
   intField,
+  numberField,
+  boolField,
   choice,
   objectOf,
   arrayOf,
@@ -259,3 +261,15 @@ intField text low high =
       , S.minimum = Just (fromIntegral low)
       , S.maximum = Just (fromIntegral high)
       }
+
+numberField :: Text -> Double -> Double -> Value
+numberField text low high =
+  S.num
+    S.defaultNumberOptions
+      { S.numberAnnotations = annotated text
+      , S.minimum = Just (realToFrac low)
+      , S.maximum = Just (realToFrac high)
+      }
+
+boolField :: Text -> Value
+boolField = S.bool . annotated

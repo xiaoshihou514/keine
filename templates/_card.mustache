@@ -1,7 +1,7 @@
 <article class="entry{{#feedback_done}} is-done{{/feedback_done}}">
   <p class="entry-slot" title="{{slot_gloss}}">{{slot}}</p>
   <div class="entry-body">
-    <p class="kicker">{{part}} <span>/</span> {{branch}} <span>·</span> {{lens}}</p>
+    <p class="kicker">{{part}} <span>/</span> {{branch}}{{#has_place}} <span>·</span> {{place}}{{/has_place}} <span>·</span> {{lens}}{{#series_index}} <span>·</span> 系列第 {{series_index}} 课{{/series_index}}</p>
     <h3 class="entry-title"><a href="/lesson/{{id}}">{{title}}</a></h3>
     <p class="entry-sub">{{subtitle}}</p>
     <p class="why">{{reason}}</p>

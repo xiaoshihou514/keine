@@ -2,6 +2,7 @@
 
 * @lessons/<编号>.json@：每课一个文件，写好后不再改动；
 * @events.jsonl@：全部反馈记录，一行一条，只追加；
+* @menu.json@：当前的候选菜单，每次出新菜单时整个替换；
 * @keine.log@：运行日志。
 
 学习者模型不保存，每次由课程与记录推导。写文件都在同一把锁里进行；课程先写到临时文件再改名，
@@ -17,6 +18,9 @@ module Keine.Store (
   reserveLessonId,
   appendEvent,
   loadEvents,
+  loadMenu,
+  saveMenu,
+  modifyMenu,
 ) where
 
 import Control.Concurrent.MVar
@@ -128,3 +132,37 @@ loadEvents store = do
             hPutStrLn stderr ("跳过读不出的记录：" <> problem)
             pure Nothing
       pure (catMaybes events)
+
+menuPath :: Store -> FilePath
+menuPath store = store.dir </> "menu.json"
+
+-- | 当前的候选菜单；没有或读不出时为空。
+loadMenu :: Store -> IO (Maybe Menu)
+loadMenu store = withMVar store.lock \_ -> readMenu store
+
+readMenu :: Store -> IO (Maybe Menu)
+readMenu store = do
+  outcome <- try (BS.readFile (menuPath store))
+  pure case outcome of
+    Left (_ :: SomeException) -> Nothing
+    Right bytes -> either (const Nothing) Just (eitherDecodeStrict bytes)
+
+writeMenu :: Store -> Menu -> IO ()
+writeMenu store menu = do
+  let temporary = menuPath store <> ".tmp"
+  BL.writeFile temporary (encodePretty menu)
+  renameFile temporary (menuPath store)
+
+saveMenu :: Store -> Menu -> IO ()
+saveMenu store menu = withMVar store.lock \_ -> writeMenu store menu
+
+-- | 在锁里读出菜单、修改、写回；返回修改后的菜单。
+modifyMenu :: Store -> (Menu -> Menu) -> IO (Maybe Menu)
+modifyMenu store change = withMVar store.lock \_ -> do
+  current <- readMenu store
+  case current of
+    Nothing -> pure Nothing
+    Just menu -> do
+      let menu' = change menu
+      writeMenu store menu'
+      pure (Just menu')

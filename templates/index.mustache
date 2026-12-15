@@ -4,7 +4,7 @@
 
   {{#is_new}}
   <div class="welcome">
-    <p>这里每天会排几课。一开始我不知道你的兴趣，所以先在百科的十大部类里随机挑；你读完后告诉我难不难、喜不喜欢，课表就会慢慢变成你的。</p>
+    <p>这里每次会备几课。一开始我不知道你的兴趣，所以先在百科的十大部类里轮着挑；你读完后告诉我难不难、喜不喜欢，课表就会慢慢变成你的。</p>
   </div>
   {{/is_new}}
 
@@ -43,19 +43,49 @@
     <input type="hidden" name="mode" value="today">
     <p>今天的课还没有备。</p>
     <button type="submit" class="primary">备今天的课</button>
+    <p class="muted">有候选题目时取勾选的（没有勾选就按顺序取）；没有候选时先出题。</p>
   </form>
   {{/can_generate}}
 </section>
 
-{{^generating}}{{#has_lessons}}
-<section class="more" aria-label="再学一点">
-  <form class="more-one" method="post" action="/generate">
-    <input type="hidden" name="mode" value="extra">
-    <h2 class="minor">还想学</h2>
-    <p>按同样的规则再排一课。</p>
-    <button type="submit">再加一课</button>
+<section class="menu" id="menu" aria-labelledby="menu-heading">
+  <h2 id="menu-heading" class="part-title">接下来学什么</h2>
+  {{#menu_busy}}
+  <p class="pending" aria-live="polite">慧音正在出题……大约一两分钟，这一页会自动刷新。</p>
+  {{/menu_busy}}
+  {{#has_menu}}
+  <p class="part-note">这些是按调度排在前面的方向，题目已经拟好。勾两三个：留到下次启动时备好，或者现在就备。不勾的话，下次按顺序取前几个。你选了什么、没选什么，都会算进兴趣。{{#has_chosen}}<b>已经留了勾选的题目给下次。</b>{{/has_chosen}}</p>
+  <form method="post" action="/menu/choose">
+    <ol class="candidates">
+      {{#candidates}}
+      <li>
+        <label class="candidate">
+          <input type="checkbox" name="pick" value="{{id}}"{{#checked}} checked{{/checked}}>
+          <span class="candidate-body">
+            <span class="kicker">{{slot}} <span>·</span> {{part}} <span>/</span> {{branch}}{{#has_place}} <span>·</span> {{place}}{{/has_place}} <span>·</span> {{lens}}{{#has_familiarity}} <span>·</span> {{familiarity}}{{/has_familiarity}}{{#priority}} <span>·</span> 优先级 {{priority}}{{/priority}}</span>
+            <b class="candidate-title">{{title}}</b>
+            <span class="candidate-pitch">{{pitch}}</span>
+          </span>
+        </label>
+      </li>
+      {{/candidates}}
+    </ol>
+    <div class="menu-actions">
+      <button type="submit" name="action" value="later" class="primary">留到下次</button>
+      {{^generating}}<button type="submit" name="action" value="now">现在就备</button>{{/generating}}
+    </div>
   </form>
+  {{/has_menu}}
+  {{^menu_busy}}
+  <form method="post" action="/menu/refresh" class="menu-refresh">
+    <button type="submit">{{#has_menu}}换一批题目{{/has_menu}}{{^has_menu}}出一份候选题目{{/has_menu}}</button>
+    <span class="muted">读完今天的课、留了反馈之后再换，新的一批会按你最新的水平与兴趣来出。</span>
+  </form>
+  {{/menu_busy}}
+</section>
 
+{{^generating}}
+<section class="more" aria-label="点一课">
   <form id="request" class="more-pick" method="post" action="/request">
     <h2 class="minor">点一课</h2>
     <p>有想弄明白的事？说出题目，我按你在这个方向上的水平来讲。</p>
@@ -80,7 +110,7 @@
     <button type="submit">请慧音备这一课</button>
   </form>
 </section>
-{{/has_lessons}}{{/generating}}
+{{/generating}}
 
 {{#has_earlier}}
 <section class="earlier" aria-label="前几天">

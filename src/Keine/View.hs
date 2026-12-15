@@ -1,7 +1,7 @@
 {- | 网页的视图模型：把课程、记录与学习者模型整理成交给 Mustache 模板的 JSON。
 
-模板只负责排版，不做判断；需要的布尔值、百分比、文字都在这里算好。正文里的段落与加粗在这里转成
-转义过的 HTML，模板用三重花括号原样输出。
+模板只负责排版，不做判断；需要的布尔值、百分比、文字都在这里算好。正文里的段落、引文与加粗在这里
+转成转义过的 HTML，模板用三重花括号原样输出。
 -}
 module Keine.View (
   Common (..),
@@ -26,8 +26,11 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Time (Day, dayOfWeek, toGregorian)
+import Keine.Config (SchedulerConfig)
 import Keine.Env
 import Keine.Learner
+import Keine.Planner (Queues (..), buildQueues, chainOf, seriesKey)
+import Keine.Scheduler (Thread (..), boosted, priMax, queueLoad, ranking)
 import Keine.Taxonomy
 import Keine.Text (tshow)
 import Keine.Types
@@ -45,8 +48,8 @@ commonFields c =
   [ "date_cn" .= chineseDate c.snap.day
   , "weekday" .= weekdayName c.snap.day
   , "iso_date" .= tshow c.snap.day
-  , "streak" .= streak c.snap
-  , "has_streak" .= (streak c.snap > 0)
+  , "streak" .= daysInARow c.snap
+  , "has_streak" .= (daysInARow c.snap > 0)
   , "due_count" .= length (dueCards c.snap.day c.snap.learner)
   , "has_due" .= not (null (dueCards c.snap.day c.snap.learner))
   , "generating" .= c.generating
@@ -60,8 +63,8 @@ page :: Common -> [(Key.Key, Value)] -> Value
 page c fields = Object (KeyMap.fromList (commonFields c <> fields))
 
 -- | 连续学习的天数：从今天（今天还没动静时从昨天）往前数，每天都有记录。
-streak :: Snapshot -> Int
-streak snap =
+daysInARow :: Snapshot -> Int
+daysInARow snap =
   let days = snap.learner.activeDays
       start = if Set.member snap.day days then snap.day else pred snap.day
    in length (takeWhile (`Set.member` days) (iterate pred start))
@@ -92,11 +95,14 @@ ruler actual potential difficulty =
     , "ticks" .= [object ["n" .= n, "pos" .= pct (fromIntegral n)] | n <- [1 .. 10 :: Int]]
     ]
 
--- | 段落与加粗：先转义，再把空行分段、@**…**@ 转成 @<strong>@。
+-- | 段落、引文与加粗：先转义，再按行分段；以 @>@ 开头的行是引用的原始材料；@**…**@ 转成 @<strong>@。
 richText :: Text -> Text
-richText text = T.concat ["<p>" <> bold (escape p) <> "</p>" | p <- paragraphs]
+richText text = T.concat (map paragraph paragraphs)
  where
   paragraphs = filter (not . T.null) (map T.strip (T.splitOn "\n" (T.replace "\r" "" text)))
+  paragraph p = case T.stripPrefix ">" p of
+    Just quoted -> "<blockquote><p>" <> bold (escape (T.strip quoted)) <> "</p></blockquote>"
+    Nothing -> "<p>" <> bold (escape p) <> "</p>"
   bold t = case T.splitOn "**" t of
     parts | even (length parts) -> t
     parts -> T.concat [if odd i then "<strong>" <> x <> "</strong>" else x | (i, x) <- zip [0 :: Int ..] parts]
@@ -137,6 +143,9 @@ feltOptions =
 likingOptions :: [(Liking, Text)]
 likingOptions = [(Love, "很感兴趣"), (Fine, "还行"), (Meh, "不太感兴趣")]
 
+noveltyOptions :: [(Novelty, Text)]
+noveltyOptions = [(Fresh, "第一次听说"), (Heard, "听说过"), (Known, "早就知道")]
+
 feltLabel :: Felt -> Text
 feltLabel f = head' [l | (x, l, _) <- feltOptions, x == f]
 
@@ -150,6 +159,7 @@ lessonCard :: Snapshot -> Lesson -> Value
 lessonCard snap l =
   let category = parseCategory l.plan.category
       feedback = latestFeedback snap l.lessonId
+      difficulty = lessonDifficulty l
    in object
         [ "id" .= l.lessonId
         , "title" .= l.title
@@ -159,21 +169,28 @@ lessonCard snap l =
         , "part" .= category.part
         , "branch" .= category.branch
         , "lens" .= l.plan.lens
-        , "difficulty" .= num1 l.plan.difficulty
-        , "level_label" .= levelLabel l.plan.difficulty
+        , "place" .= placeText (lessonRegions l) (lessonEra l)
+        , "has_place" .= not (T.null (placeText (lessonRegions l) (lessonEra l)))
+        , "difficulty" .= num1 difficulty
+        , "level_label" .= levelLabel difficulty
         , "reason" .= l.plan.reason
-        , "ruler" .= ruler l.plan.actual l.plan.potential (Just l.plan.difficulty)
+        , "ruler" .= ruler l.plan.actual l.plan.potential (Just difficulty)
         , "feedback_done" .= isJust feedback
         , "felt" .= maybe "" (feltLabel . (.felt)) feedback
         , "day" .= tshow l.day
+        , "series_index" .= l.plan.seriesIndex
         ]
+
+-- | “越南 · 十九世纪”这样的地域与时代。
+placeText :: [Text] -> Maybe Text -> Text
+placeText regions era = T.intercalate " · " (filter (not . T.null) [T.intercalate "、" regions, maybe "" id era])
 
 --------------------------------------------------------------------------------
 -- 今日
 --------------------------------------------------------------------------------
 
-indexView :: Common -> Taxonomy -> [Preparing] -> [Text] -> Value
-indexView c taxonomy preparing logLines =
+indexView :: Common -> Taxonomy -> [Preparing] -> [Text] -> Maybe Menu -> Bool -> Value
+indexView c taxonomy preparing logLines menu menuBusy =
   page
     c
     [ "lessons" .= map (lessonCard snap) todays
@@ -188,12 +205,35 @@ indexView c taxonomy preparing logLines =
     , "has_earlier" .= not (null earlier)
     , "lesson_total" .= length snap.lessons
     , "is_new" .= null snap.lessons
-    , "auto_refresh" .= (if c.generating then Just (15 :: Int) else Nothing)
+    , "candidates" .= map candidateItem candidates
+    , "has_menu" .= not (null candidates)
+    , "has_chosen" .= any (\x -> x.candidateId `elem` chosen) candidates
+    , "menu_busy" .= menuBusy
+    , "auto_refresh" .= (if c.generating || menuBusy then Just (15 :: Int) else Nothing)
     ]
  where
   snap = c.snap
   todays = [l | l <- snap.lessons, l.day == snap.day]
   earlier = take 3 (groupDays [l | l <- snap.lessons, l.day < snap.day])
+  candidates = maybe [] (\m -> [x | x <- m.candidates, not x.used]) menu
+  chosen = maybe [] (.chosen) menu
+  candidateItem x =
+    let category = parseCategory x.plan.category
+     in object
+          [ "id" .= x.candidateId
+          , "title" .= x.title
+          , "pitch" .= x.pitch
+          , "part" .= category.part
+          , "branch" .= category.branch
+          , "lens" .= x.plan.lens
+          , "place" .= placeText (maybe [] pure x.plan.region) x.plan.era
+          , "has_place" .= (isJust x.plan.region || isJust x.plan.era)
+          , "familiarity" .= x.familiarity
+          , "has_familiarity" .= not (T.null x.familiarity)
+          , "slot" .= slotName x.plan.slot
+          , "priority" .= x.plan.priority
+          , "checked" .= (x.candidateId `elem` chosen)
+          ]
   prepItem p =
     let category = parseCategory p.plan.category
      in object
@@ -224,8 +264,8 @@ groupDays lessons =
 -- 一课
 --------------------------------------------------------------------------------
 
-lessonView :: Common -> Lesson -> Bool -> Value
-lessonView c l replying =
+lessonView :: Common -> Lesson -> Bool -> Set.Set Int -> Value
+lessonView c l replying rewriting =
   page
     c
     [ "lesson" .= lessonCard snap l
@@ -233,7 +273,7 @@ lessonView c l replying =
     , "anchor_html" .= richText l.anchor
     , "warmup_question" .= l.warmup.question
     , "warmup_reveal_html" .= richText l.warmup.reveal
-    , "sections" .= [object ["index" .= k, "heading" .= s.heading, "body_html" .= richText s.body, "margin" .= s.margin, "has_margin" .= not (T.null (T.strip s.margin))] | (k, s) <- zip [1 :: Int ..] l.sections]
+    , "sections" .= [sectionItem k s | (k, s) <- zip [1 :: Int ..] l.sections]
     , "concepts" .= [object ["term" .= x.term, "explanation" .= x.explanation] | x <- l.concepts]
     , "summary" .= l.summary
     , "next" .= [object ["title" .= n.title, "why" .= n.why, "kind" .= n.kind, "deeper" .= (n.kind == "深入")] | n <- l.next]
@@ -242,19 +282,54 @@ lessonView c l replying =
     , "dialogue" .= dialogue
     , "has_dialogue" .= not (null dialogue)
     , "replying" .= replying
-    , "auto_refresh" .= (if replying then Just (6 :: Int) else Nothing)
-    , "thread" .= fmap (\p -> object ["id" .= p.lessonId, "title" .= p.title]) (l.plan.thread >>= (`Map.lookup` snap.lessonMap))
+    , "auto_refresh" .= (if replying || not (Set.null rewriting) then Just (6 :: Int) else Nothing)
+    , "series" .= [object ["id" .= x.lessonId, "title" .= x.title, "index" .= k, "current" .= (x.lessonId == l.lessonId)] | (k, x) <- zip [1 :: Int ..] chain]
+    , "has_series" .= (length chain > 1)
+    , "topics" .= lessonTopics l
+    , "has_topics" .= not (null (lessonTopics l))
+    , "review" .= fmap reviewItem l.review
     , "model" .= l.model
-    , "topic" .= l.plan.topicHint
     ]
  where
   snap = c.snap
+  chain = chainOf snap.lessons l.lessonId
+  variants = [v | Event{body = EVariant v} <- snap.events, v.lesson == l.lessonId]
+  sectionItem k s =
+    let mine = [v | v <- variants, v.section == k]
+     in object
+          [ "index" .= k
+          , "heading" .= s.heading
+          , "body_html" .= richText s.body
+          , "margin" .= s.margin
+          , "has_margin" .= not (T.null (T.strip s.margin))
+          , "pending" .= Set.member k rewriting
+          , "variants"
+              .= [ object
+                    [ "label" .= (if v.direction == Simpler then "讲浅一点" else "讲深一点" :: Text)
+                    , "simpler" .= (v.direction == Simpler)
+                    , "body_html" .= richText v.body
+                    , "margin" .= v.margin
+                    ]
+                 | v <- mine
+                 ]
+          ]
+  reviewItem v =
+    object
+      [ "measured" .= num1 v.measured
+      , "planned" .= num1 l.plan.difficulty
+      , "differs" .= (abs (v.measured - l.plan.difficulty) >= 0.5)
+      , "notes" .= v.notes
+      , "has_notes" .= not (null v.notes)
+      , "model" .= v.model
+      , "rounds" .= v.rounds
+      ]
   feedbackForm =
     let current = latestFeedback snap l.lessonId
      in object
           [ "exists" .= isJust current
           , "felt" .= [object ["value" .= tshow f, "label" .= label, "gloss" .= gloss, "checked" .= (fmap (.felt) current == Just f)] | (f, label, gloss) <- feltOptions]
           , "liking" .= [object ["value" .= tshow v, "label" .= label, "checked" .= (fmap (.liking) current == Just v)] | (v, label) <- likingOptions]
+          , "novelty" .= [object ["value" .= tshow v, "label" .= label, "checked" .= ((current >>= (.known)) == Just v)] | (v, label) <- noveltyOptions]
           , "want_more" .= maybe False (.wantMore) current
           , "comment" .= maybe "" (.comment) current
           ]
@@ -301,8 +376,8 @@ reviewView c =
 -- 认知地图
 --------------------------------------------------------------------------------
 
-mapView :: Common -> Taxonomy -> Value
-mapView c taxonomy =
+mapView :: Common -> Taxonomy -> SchedulerConfig -> Value
+mapView c taxonomy scheduling =
   page
     c
     [ "overall" .= ruler learner.overall.actual learner.overall.potential Nothing
@@ -312,10 +387,45 @@ mapView c taxonomy =
     , "feedback_count" .= learner.feedbackCount
     , "lesson_total" .= length c.snap.lessons
     , "parts" .= map partItem taxonomy.parts
-    , "lenses" .= [lensItem x | x <- taxonomy.lenses]
+    , "lenses" .= [facetItem lensInterestOf learner.lensLikes queues.lenses x | x <- taxonomy.lenses]
+    , "regions" .= [facetItem regionInterestOf learner.regionLikes queues.regions x | x <- taxonomy.regions]
+    , "eras" .= [facetItem eraInterestOf learner.eraLikes queues.eras x | x <- taxonomy.eras]
+    , "liked_topics" .= take 24 [t | (t, m) <- topics, m >= 0.6]
+    , "disliked_topics" .= take 12 [t | (t, m) <- reverse topics, m <= 0.4]
+    , "has_topics" .= not (null topics)
+    , "obscurity" .= num1 learner.obscurity
+    , "obscurity_note" .= obscurityDescription learner.obscurity
+    , "streak_note" .= streakNote
+    , "queue" .= map threadItem (take 16 (ranking queues.branches))
+    , "queue_load" .= queueLoad queues.branches
+    , "pri_max" .= priMax
     ]
  where
   learner = c.snap.learner
+  topics = topicInterests learner
+  queues = buildQueues scheduling taxonomy learner c.snap.lessons c.snap.day
+  seriesTitles =
+    Map.fromList
+      [ (seriesKey s.root, "系列：《" <> first.title <> "》")
+      | s <- learner.series
+      , Just first <- [Map.lookup s.root c.snap.lessonMap]
+      ]
+  streakNote :: Text
+  streakNote
+    | learner.streak >= 2 = "连续 " <> tshow learner.streak <> " 次“太容易”，难度正在大步上调。"
+    | learner.streak <= -2 = "连续 " <> tshow (negate learner.streak) <> " 次“太难”，难度正在大步下调。"
+    | otherwise = ""
+  threadItem (key, priority, thread) =
+    object
+      [ "name" .= Map.findWithDefault (T.replace "/" " / " key) key seriesTitles
+      , "series" .= Map.member key seriesTitles
+      , "priority" .= priority
+      , "priority_pct" .= (fromIntegral priority / fromIntegral priMax * 100 :: Double)
+      , "nice" .= thread.nice
+      , "recent" .= num1 thread.recent
+      , "idle" .= thread.idleDays
+      , "boosted" .= (boosted queues.branches thread && thread.nice > 0)
+      ]
   partItem p =
     let band = partBand learner p.name
         interest = partInterestOf learner p.name
@@ -324,7 +434,7 @@ mapView c taxonomy =
           [ "name" .= p.name
           , "gloss" .= p.gloss
           , "ruler" .= ruler band.actual band.potential Nothing
-          , "measured" .= Map.member p.name learner.partBands
+          , "measured" .= Map.member p.name learner.partEvidence
           , "interest_pct" .= round' (100 * interestMean interest)
           , "interest_known" .= Map.member p.name learner.partLikes
           , "lessons" .= count
@@ -338,19 +448,20 @@ mapView c taxonomy =
      in object
           [ "name" .= b
           , "ruler" .= ruler band.actual band.potential Nothing
-          , "measured" .= Map.member key learner.leaves
+          , "measured" .= Map.member key learner.leafEvidence
           , "interest_pct" .= round' (100 * interestMean (leafInterest learner key))
           , "interest_known" .= Map.member key learner.leafLikes
           , "lessons" .= count
           , "untouched" .= (count == 0)
           , "range" .= (num1 band.actual <> "–" <> num1 band.potential)
           ]
-  lensItem x =
+  facetItem interestOf likes queue x =
     object
       [ "name" .= x.name
       , "description" .= x.description
-      , "interest_pct" .= round' (100 * interestMean (lensInterestOf learner x.name))
-      , "interest_known" .= Map.member x.name learner.lensLikes
+      , "interest_pct" .= round' (100 * interestMean (interestOf learner x.name))
+      , "interest_known" .= Map.member x.name likes
+      , "priority" .= maybe 0 (\(_, p, _) -> p) (listToMaybe [t | t@(k, _, _) <- ranking queue, k == x.name])
       ]
   round' :: Double -> Int
   round' = round

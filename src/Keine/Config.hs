@@ -5,6 +5,10 @@ module Keine.Config (
   LessonConfig (..),
   MentorConfig (..),
   LearnerConfig (..),
+  TopicsConfig (..),
+  ReviewConfig (..),
+  SchedulerConfig (..),
+  NewsConfig (..),
   loadConfig,
 ) where
 
@@ -35,10 +39,16 @@ data Config = Config
   -- ^ 打开网页前先等桌面会话起来（systemd 的 graphical-session.target）。
   , idleMinutes :: Int
   -- ^ 页面关掉（不再有请求）这么多分钟后退出。
+  , menuSize :: Int
+  -- ^ 候选菜单里放几个题目。
   , llm :: LlmConfig
   , lesson :: LessonConfig
   , mentor :: MentorConfig
   , learner :: LearnerConfig
+  , topics :: TopicsConfig
+  , review :: ReviewConfig
+  , scheduler :: SchedulerConfig
+  , news :: NewsConfig
   }
   deriving stock (Show, Generic)
 
@@ -92,10 +102,76 @@ data LearnerConfig = LearnerConfig
   , stretch :: Double
   , rate :: Double
   , interestHalfLifeDays :: Double
+  , seriesMax :: Int
+  -- ^ 一个系列最多几课。
   }
   deriving stock (Show, Generic)
 
 instance FromJSON LearnerConfig where
+  parseJSON = genericParseJSON configOptions
+
+-- | 选题（出候选菜单）的设置。
+data TopicsConfig = TopicsConfig
+  { model :: Maybe Text
+  -- ^ 不写时用主模型。
+  , thinkingLevel :: Maybe Text
+  , maxTurns :: Int
+  , timeoutMinutes :: Int
+  , searchBudget :: Int
+  , readBudget :: Int
+  }
+  deriving stock (Show, Generic)
+
+instance FromJSON TopicsConfig where
+  parseJSON = genericParseJSON configOptions
+
+-- | 审稿的设置：另一个模型核对成稿的难度与事实。
+data ReviewConfig = ReviewConfig
+  { enabled :: Bool
+  , model :: Maybe Text
+  -- ^ 不写时用备用模型（与作者不同的模型看得更准）；没有备用模型时用主模型。
+  , thinkingLevel :: Maybe Text
+  , tolerance :: Double
+  -- ^ 审稿人估计的难度与目标相差超过这么多级，就退回修改。
+  , maxRounds :: Int
+  -- ^ 一课最多审几轮；最后一轮的意见只记录，不再退回。
+  , maxTurns :: Int
+  , timeoutMinutes :: Int
+  , materialChars :: Int
+  -- ^ 交给审稿人的材料（作者读过的网页）最多多少个字符。
+  }
+  deriving stock (Show, Generic)
+
+instance FromJSON ReviewConfig where
+  parseJSON = genericParseJSON configOptions
+
+-- | 调度的参数，含义见 "Keine.Scheduler"。
+data SchedulerConfig = SchedulerConfig
+  { lessonTicks :: Double
+  -- ^ 上一课记多少个“时钟滴答”的占用。
+  , partShare :: Double
+  -- ^ 一个分支上课时，同部类的其他分支分摊多大比例的占用。
+  , boostDays :: Int
+  -- ^ 一个方向超过这么多天没上，就提到最高的队列（防饿死）。
+  , seriesNiceBonus :: Int
+  -- ^ 系列比它所在的分支优先多少（nice 值减去这么多）。
+  }
+  deriving stock (Show, Generic)
+
+instance FromJSON SchedulerConfig where
+  parseJSON = genericParseJSON configOptions
+
+-- | 当日新闻的来源：隔壁 aya 出的报纸。
+data NewsConfig = NewsConfig
+  { ayaOutDir :: Maybe FilePath
+  -- ^ aya 的输出目录（里面是按日期命名的目录）；不写则不用新闻。
+  , maxHeadlines :: Int
+  , maxAgeDays :: Int
+  -- ^ 只用这么多天以内的报纸。
+  }
+  deriving stock (Show, Generic)
+
+instance FromJSON NewsConfig where
   parseJSON = genericParseJSON configOptions
 
 loadConfig :: FilePath -> IO Config
