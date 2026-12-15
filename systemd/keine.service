@@ -1,0 +1,16 @@
+[Unit]
+Description=上白泽慧音：备今天的课并打开页面
+# 备课要用本机 10100 端口的反代，先确保它在运行
+Wants=opencodex-proxy.service
+After=opencodex-proxy.service
+
+[Service]
+# 备完课等到登录了桌面才打开页面，再等到点了“下课”或页面关掉 15 分钟才退出，所以不用 oneshot，也不设启动时限
+Type=simple
+# %h 是家目录；仓库放在别处时改这一行
+WorkingDirectory=%h/Playground/github/agent-hs/keine
+# systemd 不读 shell 的配置，要自己给出 just、cabal/ghc、systemd-run 所在的目录
+Environment=PATH=%h/.local/bin:%h/.ghcup/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/just today
+# 页面一直开着时进程不会退出；最多跑 20 小时，免得第二天定时器触发时上一次还没结束、这次被跳过
+RuntimeMaxSec=20h

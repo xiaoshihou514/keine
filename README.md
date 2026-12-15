@@ -65,44 +65,15 @@ cabal test
 
 ### 交给外部调度
 
-程序本身不定时。每天早上七点半用 systemd 的用户定时器运行 `just today`（即 `cabal run keine`）：
-
-```ini
-# ~/.config/systemd/user/keine.service
-[Unit]
-Description=上白泽慧音：备今天的课并打开页面
-Wants=opencodex-proxy.service
-After=opencodex-proxy.service
-
-[Service]
-# 备完课会等到点了“下课”或页面关掉 15 分钟才退出，所以不用 oneshot
-Type=simple
-WorkingDirectory=%h/Playground/github/agent-hs/keine
-# systemd 不读 shell 的配置，要自己给出 just、cabal/ghc、xdg-open 所在的目录
-Environment=PATH=%h/.local/bin:%h/.ghcup/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/.local/bin/just today
-# 页面一直开着时进程不退出；最多跑 20 小时，免得第二天触发时上一次还没结束、这次被跳过
-RuntimeMaxSec=20h
-
-# ~/.config/systemd/user/keine.timer
-[Unit]
-Description=每天早上七点半备课
-
-[Timer]
-OnCalendar=*-*-* 07:30:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
+程序本身不定时。[`systemd/`](systemd/) 里有一对 systemd 用户单元，每天早上七点半运行 `just today`（即 `cabal run keine`）：
 
 ```sh
+cp systemd/keine.service systemd/keine.timer ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now keine.timer
-systemctl --user list-timers keine.timer      # 看下次什么时候运行
-systemctl --user start keine.service          # 现在就手动跑一次
-journalctl --user -u keine -f                 # 看备课日志
 ```
+
+每一项配置的含义、哪些要按自己的机器改、日常命令与排查办法，见 [systemd/README.md](systemd/README.md)。
 
 七点半时还没登录桌面也不要紧（开着机但没登录，或者开机后由 `Persistent=true` 补跑）：课照样先备好，程序一直等到 KDE 登录（systemd 的 `graphical-session.target` 激活、用户实例里有了 `WAYLAND_DISPLAY`），再用 Chromium 打开页面。等待期间不算空闲，空闲从页面打开时才开始计时。这由配置里的两项决定：
 
